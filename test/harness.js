@@ -25,6 +25,9 @@
  * gate, 60s timeouts on the six updater http nodes, the update path routed
  * through the version check (clu0030 -> clu0010), persistent update status
  * (file store + boot restore in clu0013), and the deploy-drop catch message.
+ * v0.6.3: also asserts the editor-canvas layout: the updater cluster sits in its
+ * own band below the original flow on the 320x80 grid, with strictly forward
+ * wires and the outputs rightmost (left-to-right reading, WP tab / Ed style).
  */
 const fs = require('fs');
 const path = require('path');
@@ -669,6 +672,45 @@ if (coApi) {
     unfilled: [{ id: 'x', name: 'New node', fields: ['url'] }] } });
   check(String(out2[0].payload).indexOf('UNFILLED') !== -1 && String(out2[0].payload).indexOf('New node') !== -1,
     'result sim: unfilled placeholders must be reported');
+})();
+
+// --- v0.6.3: editor-canvas layout (four-repo consistency: logical, human, left to right) ---
+// The updater cluster is a guest on the original Climate tab: it sits in its own
+// clear band BELOW the original flow (y >= 2400; the original flow ends at y 2260),
+// on the 320x80 grid, reads left to right in three bands (update chain, rollback +
+// catch, boot + outputs), and every cluster wire runs strictly forward, matching
+// the WP Update tab / Ed's HeishaMoNR band style. The original flow's own canvas
+// layout (incl. its backward wires in the WTW/vent logic) is untouched by design.
+(function layoutChecks() {
+  const clu = nodes.filter(n => (n.id || '').startsWith('clu') && typeof n.x === 'number');
+  const orig = nodes.filter(n => !(n.id || '').startsWith('clu') && n.id !== CFG.tabId && typeof n.x === 'number');
+  check(clu.length === 26, `updater cluster must have 26 nodes, found ${clu.length}`);
+  const lowBand = clu.filter(n => n.y < 2400).map(n => n.id);
+  check(lowBand.length === 0, `updater nodes must sit below the original flow (y >= 2400): ${lowBand.join(', ')}`);
+  const intruders = orig.filter(n => n.y >= 2400).map(n => n.id);
+  check(orig.every(n => n.y < 2400), `original flow nodes intrude into the updater band: ${intruders.join(', ')}`);
+  const offGrid = clu.filter(n => (n.x - 60) % 320 !== 0 || n.y % 80 !== 0).map(n => `${n.id}@(${n.x},${n.y})`);
+  check(offGrid.length === 0, `updater nodes off the 320x80 grid: ${offGrid.join(', ')}`);
+  const cells = new Map(); const collisions = [];
+  for (const n of nodes.filter(n2 => typeof n2.x === 'number')) {
+    const k = n.x + ',' + n.y;
+    if (cells.has(k)) collisions.push(`${n.id} vs ${cells.get(k)} @(${k})`); else cells.set(k, n.id);
+  }
+  check(collisions.length === 0, `canvas cell collisions: ${collisions.join('; ')}`);
+  const backward = [];
+  for (const n of clu) {
+    for (const w of (n.wires || [])) for (const t of w) {
+      const tn = byId.get(t);
+      if (tn && tn.x <= n.x) backward.push(`${n.id}@${n.x} -> ${t}@${tn.x}`);
+    }
+  }
+  check(backward.length === 0, `updater wires must run strictly left to right: ${backward.join(', ')}`);
+  // outputs are the rightmost column of the band: every source feeds them forward
+  for (const id of ['clu0049', 'clu0020', 'clu0065']) {
+    const o = byId.get(id);
+    check(!!o && o.x === 5180, `${id} must sit in the rightmost output column (x 5180)`);
+  }
+  // bootstrap keeps mirroring the tab exactly (positions included)
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

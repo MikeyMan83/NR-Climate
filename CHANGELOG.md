@@ -3,6 +3,16 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] - 2026-12-10
+
+### Changed
+- Editor-canvas layout (four-repo consistency follow-up: "pretty, logical, human, left to right"): the updater cluster no longer sits interleaved with the original flow's mqtt-in sensor column at x=150 (four exact cell collisions after 0.6.2, updater wires crossing the live sensor column). It now has its own clear band below the original flow (y >= 2400; the original flow ends at y 2260) on the 320x80 grid, reading left to right in three bands: the update chain ([Check for updates] / [Update from GitHub] -> version check -> download -> validate -> token -> GET /flows -> rollback gate -> merge -> palette -> POST -> deploy result), rollback + catch below it, and boot + outputs, with Toast / Update status / Version as the rightmost output column so every cluster wire runs strictly forward. Editor-only change: wires, func bodies, dashboard group/order and runtime behaviour are untouched; the original flow's own canvas (including its backward wires in the WTW/vent logic) stays as is.
+- `clu0002` boot marker 0.6.2 -> 0.6.3; `clu-bootstrap.json` re-mirrored (positions copied exactly, still 26 nodes).
+
+### Verified
+- test/harness.js: 318 -> 327 checks; new layout section: cluster sits below the original flow, no cell collisions anywhere on the tab, 320x80 grid, strictly forward cluster wires, outputs rightmost.
+- test/climate-migration-sim.js: 28/28 unchanged (green).
+
 ## [0.6.2] - 2026-12-10
 
 ### Changed
