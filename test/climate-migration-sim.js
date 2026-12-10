@@ -42,7 +42,6 @@ const REAL_VALUES = {
   SHELLY_HT_GYM: 'shellyplusht-gym',
   SHELLY_HT_2EVERDIEPING: 'shellyplusht-2everdieping',
   SHELLY_HT_KINDERKAMER: 'shellyplusht-kinderkamer',
-  SHELLY_WD_WOONKAMER_HUM: 'ShellyWallDisplay2xi-Woonkamer',
   SHELLY_WD_WOONKAMER: 'ShellyWallDisplayx2i-Woonkamer',
   DOMOTICZ_DEVICE_STROOM: 'Stroom',
 };
@@ -108,11 +107,12 @@ check(mwtw && /REAL_ZW_NODE_UTILITY/.test(mwtw.topic) && !mwtw.topic.includes('$
   'WTW state topic must carry the instance value, not the placeholder');
 const mInflux = merged.find(n => n.name === 'Direct to Influx');
 check(mInflux && /REAL_INFLUXDB_HOST/.test(mInflux.url || ''), 'Influx url must carry the instance value');
-// v0.5.2 sweep: the real sensor topics survive byte-identically (incl. both
-// Wall Display spellings and the domoticz Stroom topic)
+// v0.5.2 sweep: the real sensor topics survive byte-identically (v0.6.9:
+// the Wall Display placeholder is merged; the live humidity value (x2i
+// spelling, fixed live 10 Dec) carries into the merged placeholder)
 const SWEEP_KEEP = {
   '0fea65c5eb2f81b4': 'shellies/shellyplusht-badkamer/status/temperature:0',
-  'be95e62d3b512ecc': 'shellies/ShellyWallDisplay2xi-Woonkamer/status/humidity:0',
+  'be95e62d3b512ecc': 'shellies/ShellyWallDisplayx2i-Woonkamer/status/humidity:0',
   '2ea7d0b5ec0b9dfe': 'shellies/ShellyWallDisplayx2i-Woonkamer/status/temperature:0',
   '6083b042d1bf2092': 'shellies/ShellyWallDisplayx2i-Woonkamer/status/thermostat:0',
   '75764cbd8030347a': 'domoticz/out/Stroom',

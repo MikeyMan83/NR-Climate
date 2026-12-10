@@ -28,6 +28,11 @@
  * v0.6.3: also asserts the editor-canvas layout: the updater cluster sits in its
  * own band below the original flow on the 320x80 grid, with strictly forward
  * wires and the outputs rightmost (left-to-right reading, WP tab / Ed style).
+ * v0.6.9: also asserts the MIN_DAAL dashboard setting (file-store read with a
+ * 1.0 %/h fallback; W3/W4 drive the plateau threshold from the store), the
+ * always-reported Daal payload field (also in MANUAL mode), the Daal segments
+ * in the compact Ventilatie line and the Status JSON daal field, and the
+ * merged Wall Display placeholder (supersedes the v0.5.2 distinct rule).
  */
 const fs = require('fs');
 const path = require('path');
@@ -398,6 +403,8 @@ check(sturingN && sturingN.func.indexOf('Climate.Ventilation.Auto') !== -1 &&
     check(store['Climate.Ventilation.Auto'].pauseTot === 0, 'S7b the peak must clear the pause');
     r = run(60, { 'Climate.Ventilation.ManualOverride': true, 'Climate.Ventilation.ManualState': false });
     check(r.vent === false && r.reden === 'handmatig', 'S8 MANUAL must override AUTO');
+    check(r.payload.indexOf('Daal: ') !== -1,
+      'S8b MANUAL mode must still report Daal (v0.6.9 hoisted rate)');
     delete store['Climate.Ventilation.ManualOverride'];
     store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
     t = (start + 90) * MIN;
@@ -406,15 +413,17 @@ check(sturingN && sturingN.func.indexOf('Climate.Ventilation.Auto') !== -1 &&
     r = run(62);
     check(r.payload.indexOf('Mode: AUTO') !== -1 && r.payload.indexOf('Reden: ') !== -1,
       'Sturing payload must report Mode and Reden');
+    check(r.payload.indexOf('Daal: ') !== -1,
+      'Sturing payload must always report Daal (v0.6.9)');
   } finally { Date.now = realNow; }
 })();
 
 
 // --- WTW winter tuning (v0.6.8): MIN_DAAL 0.3 -> 1.0 %/h ---
-check(sturingN && sturingN.func.indexOf('var MIN_DAAL = 1.0;') !== -1,
-  'Sturing must pin MIN_DAAL at 1.0 %/h (v0.6.8 winter tuning)');
-check(sturingN && sturingN.func.indexOf('daaltempo < 1,0%/uur') !== -1,
-  'Sturing doc comment must state the 1,0 %/uur plateau threshold (v0.6.8)');
+check(sturingN && sturingN.func.indexOf("var MIN_DAAL = Number(global.get('Climate.Ventilation.MIN_DAAL', \"file\")) || 1.0;") !== -1,
+  'Sturing must read MIN_DAAL from the file store with the 1.0 fallback (v0.6.9 dashboard setting)');
+check(sturingN && sturingN.func.indexOf('daaltempo < MIN_DAAL %/uur') !== -1,
+  'Sturing doc comment must state the MIN_DAAL plateau threshold (v0.6.9)');
 (function sturingSimWinter() {
   const node = byId.get('9a43413efc876ad0');
   if (!node) return;
@@ -456,6 +465,30 @@ check(sturingN && sturingN.func.indexOf('daaltempo < 1,0%/uur') !== -1,
       if (r.vent === false && r.reden === 'plateau') fastStop = t;
     }
     check(!fastStop, 'W2 a 1.5 %/h post-shower decline must keep drying (no plateau)');
+    // W3 (v0.6.9 setting): store MIN_DAAL=0.4 -> the W1 crawl (0.5 %/h) keeps drying
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    store['Climate.Ventilation.MIN_DAAL'] = 0.4;
+    t = 400 * MIN; run(62); // drempel start (delta 6 > 5)
+    let w3stop = 0;
+    for (let m = 410; m <= 520 && !w3stop; m += 10) {
+      t = m * MIN;
+      const r = run(62 - (m - 400) * 0.5 / 60);
+      if (r.vent === false && r.reden === 'plateau') w3stop = t;
+    }
+    check(!w3stop, 'W3 MIN_DAAL=0.4 must keep the 0.5 %/h crawl drying (W1 plateaus it at 1.0)');
+    // W4 (v0.6.9 setting): store MIN_DAAL=2.0 -> a 1.5 %/h decline now plateaus
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    store['Climate.Ventilation.MIN_DAAL'] = 2.0;
+    t = 600 * MIN; run(63); // drempel start (delta 7 > 5)
+    let w4stop = 0;
+    for (let m = 610; m <= 720 && !w4stop; m += 10) {
+      t = m * MIN;
+      const r = run(63 - (m - 600) * 1.5 / 60);
+      if (r.vent === false && r.reden === 'plateau') w4stop = t;
+    }
+    check(!!w4stop, 'W4 MIN_DAAL=2.0 must plateau the 1.5 %/h decline (W2 keeps drying at 1.0)');
+    check(w4stop >= 645 * MIN, 'W4b the setting-driven plateau must honor the 45-min minimum run');
+    delete store['Climate.Ventilation.MIN_DAAL'];
   } finally { Date.now = realNow; }
 })();
 
@@ -479,12 +512,18 @@ check(sturingN && sturingN.func.indexOf('daaltempo < 1,0%/uur') !== -1,
   try { fn = new Function('msg', fmt.func + '\n'); } catch (e) { fn = null; }
   check(!!fn, 'the formatter func must parse (v0.6.8 amendment)');
   if (fn) {
-    const raw = { payload: 'Mode: AUTO | Bad: 60.9 | Woon: 56 | Delta: 4.9 | Vent: true | Hoog: false | Reden: drogen' };
+    const raw = { payload: 'Mode: AUTO | Bad: 60.9 | Woon: 56 | Delta: 4.9 | Daal: 1.20 | Vent: true | Hoog: false | Reden: drogen' };
     const out = fn(raw);
-    check(out !== raw && out.payload === 'Bad 60.9% · Woon 56% · Δ4.9 · AUTO · drogen',
+    check(out !== raw && out.payload === 'Bad 60.9% · Woon 56% · Δ4.9 · Daal 1.20 · AUTO · drogen',
       'the formatter must render the compact line on a FRESH msg (never mutate the shared payload)');
     check(out.payload.indexOf('Mode:') === -1 && out.payload.indexOf('Vent:') === -1,
       'the compact line must not leak raw payload fields');
+    const old = fn({ payload: 'Mode: AUTO | Bad: 60.9 | Woon: 56 | Delta: 4.9 | Vent: true | Hoog: false | Reden: drogen' });
+    check(old.payload === 'Bad 60.9% · Woon 56% · Δ4.9 · AUTO · drogen',
+      'an old-format raw payload (no Daal) must render without a Daal segment (backward compat)');
+    const dash = fn({ payload: 'Mode: AUTO | Bad: 60.9 | Woon: 56 | Delta: 4.9 | Daal: - | Vent: true | Hoog: false | Reden: drogen' });
+    check(dash.payload === 'Bad 60.9% · Woon 56% · Δ4.9 · AUTO · drogen',
+      'a "-" Daal must not render a Daal segment');
     const pass0 = { payload: 'something else' };
     check(fn(pass0) === pass0,
       'non-Sturing payloads must pass through untouched (same object)');
@@ -500,15 +539,15 @@ check(sturingN && sturingN.func.indexOf('daaltempo < 1,0%/uur') !== -1,
   try { fn = new Function('global', 'msg', node.func + '\n'); }
   catch (e) { check(false, 'Status JSON does not parse: ' + e.message); return; }
   const mk = (vals) => ({ get: (k) => vals[k], set: () => {} });
-  const j = JSON.parse(fn(mk({}), { payload: 'Mode: AUTO | Bad: 62 | Woon: 54 | Delta: 8.0 | Vent: true | Hoog: false | Reden: piek' }).payload);
-  check(j.modus === 'AUTO' && j.aan === true && j.reden === 'piek',
-    'Status JSON must publish the reden field');
+  const j = JSON.parse(fn(mk({}), { payload: 'Mode: AUTO | Bad: 62 | Woon: 54 | Delta: 8.0 | Daal: 1.20 | Vent: true | Hoog: false | Reden: piek' }).payload);
+  check(j.modus === 'AUTO' && j.aan === true && j.reden === 'piek' && j.daal === 1.2,
+    'Status JSON must publish the reden and daal fields (v0.6.9)');
   const j0 = JSON.parse(fn(mk({}), { payload: 'Mode: AUTO | Bad: 58 | Woon: 54 | Delta: 4.0 | Vent: false | Hoog: false' }).payload);
-  check(j0.modus === 'AUTO' && j0.aan === false && j0.reden === '',
-    'Status JSON must stay backward compatible without Reden');
+  check(j0.modus === 'AUTO' && j0.aan === false && j0.reden === '' && j0.daal === null,
+    'Status JSON must stay backward compatible without Reden/Daal');
   const jh = JSON.parse(fn(mk({ 'Climate.Ventilation.ManualOverride': true, 'Climate.Ventilation.ManualState': true }),
-    { payload: 'Mode: MANUAL | Bad: 62 | Woon: 54 | Delta: 8.0 | Vent: true | Hoog: true | Reden: handmatig' }).payload);
-  check(jh.modus === 'OVERRIDE' && jh.hand === true && jh.aan === true && jh.reden === 'handmatig',
+    { payload: 'Mode: MANUAL | Bad: 62 | Woon: 54 | Delta: 8.0 | Daal: 0.75 | Vent: true | Hoog: true | Reden: handmatig' }).payload);
+  check(jh.modus === 'OVERRIDE' && jh.hand === true && jh.aan === true && jh.reden === 'handmatig' && jh.daal === 0.75,
     'Status JSON must keep the OVERRIDE path');
 })();
 
@@ -524,7 +563,7 @@ const SWEEP = {
   '7958de4eeea7b1d2': 'shellies/${SHELLY_HT_2EVERDIEPING}/status/temperature:0',
   'eca781ae2315324d': 'shellies/${SHELLY_HT_KINDERKAMER}/status/humidity:0',
   '81a10e4de0328a2a': 'shellies/${SHELLY_HT_KINDERKAMER}/status/temperature:0',
-  'be95e62d3b512ecc': 'shellies/${SHELLY_WD_WOONKAMER_HUM}/status/humidity:0',
+  'be95e62d3b512ecc': 'shellies/${SHELLY_WD_WOONKAMER}/status/humidity:0',
   '2ea7d0b5ec0b9dfe': 'shellies/${SHELLY_WD_WOONKAMER}/status/temperature:0',
   '6083b042d1bf2092': 'shellies/${SHELLY_WD_WOONKAMER}/status/thermostat:0',
   '75764cbd8030347a': 'domoticz/out/${DOMOTICZ_DEVICE_STROOM}',
@@ -543,12 +582,14 @@ check(literalSensors.length === 0,
 // domoticz/in stays literal: the standard house-independent Domoticz command topic
 const domIn = byId.get('9592eda4804d5a4a');
 check(!!domIn && domIn.topic === 'domoticz/in', 'domoticz/in must stay the standard literal command topic');
-// the two Wall Display spellings keep DISTINCT placeholder names until the real
-// hostname is verified on the device (merging them would change live behaviour)
-check(SWEEP['be95e62d3b512ecc'].includes('${SHELLY_WD_WOONKAMER_HUM}') &&
-  SWEEP['2ea7d0b5ec0b9dfe'].includes('${SHELLY_WD_WOONKAMER}') &&
+// v0.6.9: the Wall Display hostname is verified (one X2i device), so humidity
+// and temperature share ONE placeholder; the nodes differ by their :0 suffix
+check(SWEEP['be95e62d3b512ecc'] === 'shellies/${SHELLY_WD_WOONKAMER}/status/humidity:0' &&
+  SWEEP['2ea7d0b5ec0b9dfe'] === 'shellies/${SHELLY_WD_WOONKAMER}/status/temperature:0' &&
   SWEEP['be95e62d3b512ecc'] !== SWEEP['2ea7d0b5ec0b9dfe'],
-  'Wall Display humidity and temp must use distinct placeholders (two live spellings)');
+  'Wall Display humidity and temp must share the merged ${SHELLY_WD_WOONKAMER} placeholder (v0.6.9)');
+check(!JSON.stringify(nodes).includes('SHELLY_WD_WOONKAMER_HUM'),
+  'the retired SHELLY_WD_WOONKAMER_HUM placeholder must be gone from the tab (v0.6.9)');
 
 // --- bootstrap file (v0.5.1): one-time drop-in for an old-flow instance ---
 const bootPath = path.join(root, 'clu-bootstrap.json');

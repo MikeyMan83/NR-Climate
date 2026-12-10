@@ -3,6 +3,17 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.9] - 2026-12-10
+
+### Changed
+- `MIN_DAAL` becomes a dashboard setting (companion to the NR-Somfy v0.7.17 `MIN_DAAL` widget in `somfy.grp.windvent`, which writes `Climate.Ventilation.MIN_DAAL` to the global file store): `Sturing ventilatie` reads it with a 1.0 %/h fallback (= the v0.6.8 winter tuning), so the plateau-stop threshold follows the widget instead of the pinned 1.0. Unset widget: behaviour identical to v0.6.8.
+- Daaltempo always visible: the rate calculation is hoisted above the MANUAL branch, the raw payload gains `| Daal: x.xx` (or `Daal: -` when the 45-min window is too short), the compact Ventilatie line renders `· Daal x.xx` between Δ and the mode, and `Status JSON` (`home/ventilatie/status`) publishes an additive `daal` field (number, null when unknown). All additive and backward compatible: old raw payloads without Daal render unchanged, and the JSON without `daal` still parses.
+- Wall Display placeholder merge: `${SHELLY_WD_WOONKAMER_HUM}` is retired; `be95e62d3b512ecc` (humidity) now uses `${SHELLY_WD_WOONKAMER}` like the temperature/thermostat topics. The x2i hostname is verified as one device, and the live humidity topic already runs the x2i spelling (fixed live 10 Dec). Carry-over is field-based, so each instance's current topic value is preserved byte-identically on update. Supersedes the v0.5.2 distinct-placeholder rule.
+- `clu0002` boot marker 0.6.8 -> 0.6.9; `clu-bootstrap.json` re-mirrored (27 nodes, exact copies).
+
+### Verified
+- Harness 389 -> 397 (+8: the file-store MIN_DAAL read + 1.0 fallback, the MIN_DAAL doc comment, W3/W4 setting-driven winter sims (W3: 0.4 keeps the 0.5 %/h crawl drying; W4: 2.0 plateaus the 1.5 %/h decline incl. the 45-min minimum run), Daal always in the payload incl. MANUAL mode, the formatter's Daal segment + old-format and "-" backward-compat fixtures, the Status JSON daal field (with/without/OVERRIDE), the merged Wall Display placeholder + retired-placeholder absence). Migration sim 35/35 unchanged.
+
 ## [0.6.8] - 2026-12-10
 
 ### Changed
