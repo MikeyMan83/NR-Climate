@@ -235,26 +235,6 @@
     "h": 1097
   },
   {
-    "id": "e11e395809ffeeaa",
-    "type": "ui_spacer",
-    "z": "4158a6db1a01f479",
-    "name": "spacer",
-    "group": "a2e65bc36447190d",
-    "order": 7,
-    "width": 6,
-    "height": 1
-  },
-  {
-    "id": "f7052620bb07dad8",
-    "type": "ui_spacer",
-    "z": "4158a6db1a01f479",
-    "name": "spacer",
-    "group": "a2e65bc36447190d",
-    "order": 8,
-    "width": 6,
-    "height": 1
-  },
-  {
     "id": "75764cbd8030347a",
     "type": "mqtt in",
     "z": "4158a6db1a01f479",
@@ -657,7 +637,7 @@
     "g": "3e2aec1e567395b5",
     "group": "cdd6bc3a70d5012e",
     "order": 3,
-    "width": 0,
+    "width": 4,
     "height": 0,
     "name": "",
     "label": "Windsnelheid",
@@ -2026,7 +2006,7 @@
     "g": "3fee5a7d7c708e86",
     "group": "cdd6bc3a70d5012e",
     "order": 8,
-    "width": 0,
+    "width": 4,
     "height": 0,
     "name": "",
     "label": "DeltaHum",
@@ -2217,8 +2197,8 @@
     "name": "",
     "group": "85e909c93386b7a6",
     "order": 4,
-    "width": 0,
-    "height": 0,
+    "width": 14,
+    "height": 5,
     "label": "Humidity",
     "chartType": "line",
     "legend": "false",
@@ -2566,7 +2546,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.5",
+        "v": "0.6.6",
         "vt": "str"
       }
     ],
@@ -3056,7 +3036,7 @@
     "type": "ui_group",
     "name": "Climate update",
     "tab": "21daaeaaf5421973",
-    "order": 6,
+    "order": 7,
     "width": 6
   },
   {

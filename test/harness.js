@@ -35,11 +35,11 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 140,
-  tabNodes: 138,               // flow nodes with z == tabId (clu0066 ui_group has no z)
+  totalNodes: 138,               // v0.6.6: the two Control spacers are gone
+  tabNodes: 136,               // flow nodes with z == tabId (clu0066 ui_group has no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
-  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'a2e65bc36447190d', 'clu0066'], // first 4 owned by SomfyNR; clu0066 = this tab's own update group (v0.6.4)
+  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = this tab's own update group (v0.6.4); the Control-group spacers left with v0.6.6
   allowedBrokers: ['92e5b2c.00a8b5'],
   allowedServers: [],
   linkOutTargets: [ // link in node ids on the HeishaMoNR [WP Input] tab
@@ -728,8 +728,8 @@ if (coApi) {
 (function v064() {
   const grp = byId.get('clu0066');
   check(!!grp && grp.type === 'ui_group' && grp.name === 'Climate update' &&
-        grp.tab === '21daaeaaf5421973' && grp.order === 6 && grp.width === 6,
-    'clu0066 ui_group wrong shape (v0.6.4: Climate update, Somfy page, order 6, width 6)');
+        grp.tab === '21daaeaaf5421973' && grp.order === 7 && grp.width === 6,
+    'clu0066 ui_group wrong shape (v0.6.6: Climate update, Somfy page, order 7 next to Somfy Update, width 6)');
   const expect = [
     ['clu0065', 'ui_text',   'Version',              1],
     ['clu0020', 'ui_text',   'Update status',        2],
@@ -774,6 +774,24 @@ if (coApi) {
     const b = boot.find(n => n.id === id);
     check(!!b && b.func === byId.get(id).func, 'clu-bootstrap.json must carry the exact fixed ' + id + ' copy (v0.6.5)');
   }
+})();
+
+// --- v0.6.6: dashboard re-layout follow-up (with NR-Somfy v0.7.14) ---
+// Somfy renamed the shared page "Zonwering & Klimaat" and re-laid-out its groups
+// (page id unchanged, so this tab's references are untouched). Climate's share of
+// the work: its two Current State texts and the Humidity chart get explicit sizes,
+// the Climate update group moves to the bottom (order 7, beside Somfy's Update),
+// and the two spacer widgets inside Somfy's Control group are dropped.
+(function v066() {
+  const t1 = byId.get('d80123d77e2abca0'), t2 = byId.get('ba83535f370b719b');
+  check(!!t1 && t1.group === 'cdd6bc3a70d5012e' && t1.width === 4, 'Windsnelheid text must sit in Current State at width 4 (v0.6.6)');
+  check(!!t2 && t2.group === 'cdd6bc3a70d5012e' && t2.width === 4, 'DeltaHum text must sit in Current State at width 4 (v0.6.6)');
+  const ch = byId.get('696454602d32b139');
+  check(!!ch && ch.group === '85e909c93386b7a6' && ch.width === 14 && ch.height === 5,
+    'Humidity chart must be 14x5 like the other charts (v0.6.6, was width 0)');
+  check(!byId.get('e11e395809ffeeaa') && !byId.get('f7052620bb07dad8'),
+    'the two Control-group spacers must be gone (v0.6.6)');
+  check(!nodes.some(n => n.type === 'ui_spacer'), 'no ui_spacer left on this tab (v0.6.6)');
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

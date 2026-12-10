@@ -7,7 +7,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.5",
+        "v": "0.6.6",
         "vt": "str"
       }
     ],
@@ -497,7 +497,7 @@
     "type": "ui_group",
     "name": "Climate update",
     "tab": "21daaeaaf5421973",
-    "order": 6,
+    "order": 7,
     "width": 6
   },
   {

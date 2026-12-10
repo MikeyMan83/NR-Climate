@@ -3,6 +3,15 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.6] - 2026-12-10
+
+### Changed
+- Dashboard re-layout follow-up to NR-Somfy v0.7.14 (which renamed the shared page `Zonneschermen` -> `Zonwering & Klimaat` and re-laid-out its own groups; the page id is unchanged so all references hold): `clu0066` "Climate update" moves to order 7 so it renders at the bottom next to Somfy's Update group (order 6); the Windsnelheid and DeltaHum texts in Somfy's Current State group get width 4 (packed three per row with Somfy's texts, was full-width); the Humidity chart gets explicit 14x5 sizing like the other charts (was width 0). The two leftover ui_spacer widgets inside Somfy's Control group are dropped — the update toast will list them as dropped local-only nodes, which is expected.
+- `clu0002` boot marker 0.6.5 -> 0.6.6; `clu-bootstrap.json` re-mirrored (27 nodes, exact copies incl. the order-7 group). Runtime untouched: no wires, funcs or topics changed.
+
+### Verified
+- Harness 366/366 (+4: text/chart sizing, spacer removal, no-spacer rule; clu0066 shape check now order 7). Migration sim 30/30 unchanged ("21 local value(s) kept" — the spacers carried no placeholders).
+
 ## [0.6.5] - 2026-12-10
 
 ### Fixed
