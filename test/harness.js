@@ -798,10 +798,10 @@ if (coApi) {
 // and the two spacer widgets inside Somfy's Control group are dropped.
 (function v066() {
   const t1 = byId.get('d80123d77e2abca0'), t2 = byId.get('ba83535f370b719b');
-  check(!!t1 && t1.group === 'cdd6bc3a70d5012e' && t1.width === 0 && t1.order === 7,
-    'Windsnelheid text: full-width (v0.6.7 responsive revert, was width 4) and order 7 so it no longer ties with a Somfy Current State text (live-found collision)');
-  check(!!t2 && t2.group === 'cdd6bc3a70d5012e' && t2.width === 0,
-    'DeltaHum text: full-width (v0.6.7 responsive revert, was width 4; DB1 renders explicit widths as fixed pixels, which broke the page on phones)');
+  check(!!t1 && t1.group === 'cdd6bc3a70d5012e' && t1.width === 0 && t1.order === 8,
+    'Windsnelheid text: full-width (v0.6.7 responsive revert, was width 4) and order 8, after all six Somfy Current State texts (their orders are 1,2,4,5,6,7 - bff78000d0158a48 owns order 7, so 7 is NOT free; the pre-amend order-7 pick tied with it)');
+  check(!!t2 && t2.group === 'cdd6bc3a70d5012e' && t2.width === 0 && t2.order === 9,
+    'DeltaHum text: full-width (v0.6.7 responsive revert, was width 4) and order 9, right behind Windsnelheid (pre-amend order 8 would have tied with Windsnelheid after its move)');
   const ch = byId.get('696454602d32b139');
   check(!!ch && ch.group === '85e909c93386b7a6' && ch.width === 14 && ch.height === 5,
     'Humidity chart must be 14x5 like the other charts (v0.6.6, was width 0)');
