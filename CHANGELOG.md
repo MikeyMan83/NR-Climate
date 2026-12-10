@@ -1,3 +1,15 @@
+## [0.6.16] - 2026-12-10
+
+### Changed
+
+- **Pure clean revert: the fm kit is gone from this repo.** All 21 fm.* nodes are removed from climate-tab.json (161 -> 140); no climate node wires into any fm node (verified per wire), and the clu0001 shared check button wiring (somfyupd.brain + clu0010) is untouched. clu0002 boot marker 0.6.15 -> 0.6.16; version.json 0.6.15 -> 0.6.16.
+- The four-round fm delivery via this repo is complete: 0.6.12 (fm v0.1.0) -> 0.6.13 (fm v0.1.1) -> 0.6.14 (fm v0.1.2) -> 0.6.15 (fm v0.2.0, live-confirmed: the manager reports all five flows green incl. itself). From fm v0.2.0 the Flow manager self-updates from its own repo (NR-FlowManager), so this repo no longer carries foreign nodes by design.
+- Safe to take at any time: this updater replaces only the nodes in its own file and never deletes ids, so the live fm tab is untouched by this deploy (the fm nodes are simply no longer re-asserted here).
+
+### Verified
+
+- climate-tab.json: 140 nodes, zero fm.* ids, no wire targets missing, canonical roundtrip, marker 0.6.16.
+- Live state before this push: [Check all flows] on the Flow manager tab reports "Checked 5 flow(s): 0 update(s) available" with Climate 0.6.15 and Flow manager 0.2.0 both up to date (Michael's screenshot, 10 Dec).
 ## [0.6.15] - 2026-12-10
 
 ### Changed
