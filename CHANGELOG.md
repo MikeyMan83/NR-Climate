@@ -1,3 +1,15 @@
+## [0.6.15] - 2026-12-10
+
+### Changed
+
+- Fourth and FINAL delivery round for the NR-FlowManager kit: the fm nodes now carry v0.2.0 of the manager (per-flow [Update ...] buttons wired into each flow's own updater, a 5th status line for the manager itself, and an [Update manager] self-update that replaces only fm.* nodes after validation + palette pre-flight + snapshot + atomic POST /flows with rev, WP-tab pattern). 15 shared fm ids updated replace-by-id, 6 new fm ids added (fm.ui.fm, fm.btn.upd.somfy/climate/bridge/wptab, fm.btn.updfm); the fm kit is byte-identical to NR-FlowManager flow-manager-tab.json @ v0.2.0.
+- clu0002 boot marker 0.6.14 -> 0.6.15; version.json 0.6.14 -> 0.6.15.
+- From fm v0.2.0 the manager updates ITSELF from the NR-FlowManager repo, so this is the last time this repo carries the fm kit. The pure revert (fm nodes removed) is 0.6.16: press [Update from GitHub] once more to load fm v0.2.0, then the 0.6.16 revert can be taken at leisure - the fm nodes survive it because this updater never deletes ids.
+
+### Verified
+
+- climate-tab.json: 161 nodes (140 climate + 21 fm v0.2.0, each fm node byte-identical to the fm repo file), no duplicate ids, canonical roundtrip, all wire targets present (incl. the new cross-tab fm update-button wires to somfyupd.brain, clu0010, habridge.brain, wpu0010).
+- NR-FlowManager v0.2.0: harness 292/292, check-sim 94/94 (both green before this file was assembled from it).
 ## [0.6.14] - 2026-12-10
 
 ### Changed
