@@ -7,7 +7,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.10",
+        "v": "0.6.11",
         "vt": "str"
       }
     ],
@@ -64,7 +64,7 @@
     "label": "Check for updates",
     "tooltip": "Checks BOTH tabs on this page in one press (WP update-tab pattern): fetches each repo's version.json and shows the result in that updater's [Update status] field. Nothing changes; the [Update from GitHub] buttons apply updates when one is available.",
     "order": 1,
-    "width": 12,
+    "width": 6,
     "height": 1
   },
   {

@@ -3,6 +3,15 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.11] - 2026-12-10
+
+### Changed
+- Shared check button width 12 -> 6 (live-found right after the 0.6.10 rollout: the button rendered twice as wide as the two update groups below it, and an explicit widget width renders as fixed pixels in DB1 — the NR-Somfy v0.7.15 mobile lesson — so width 12 was also a 576px overflow risk on phones). The `clu0068` group stays full-width (order 5.5): that is what guarantees the check its own row above both update groups. The button now sits half-width in that row, visually aligned with the update groups below.
+- `clu0002` boot marker 0.6.10 -> 0.6.11; `clu-bootstrap.json` re-mirrored (28 nodes, exact copies).
+
+### Verified
+- Harness 406 -> 407 (v0.6.11: button width 6 + the group-12/button-6 pairing check; all v0.6.10 contract checks unchanged). Migration sim 35/35 unchanged.
+
 ## [0.6.10] - 2026-12-10
 
 ### Changed

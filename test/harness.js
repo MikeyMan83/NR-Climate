@@ -41,6 +41,10 @@
  * msg.payload ('check'), the Climate chain reads msg.topic ('check' != the
  * 'update' that gates the download in clu0012), so no fan-out node is needed.
  * The clu0001 -> somfyupd.brain wire is the ONLY cross-tab wire.
+ * v0.6.11: the shared button itself is width 6 (live-found: at width 12 it
+ * rendered twice as wide as the update groups below, and explicit widget
+ * widths are fixed pixels in DB1 = the v0.7.15 mobile lesson); the clu0068
+ * GROUP stays full-width, that is what guarantees the own row above them.
  */
 const fs = require('fs');
 const path = require('path');
@@ -919,8 +923,10 @@ if (coApi) {
         grp.tab === '21daaeaaf5421973' && grp.order === 5.5 && grp.width === 12,
     'clu0068 ui_group wrong shape (v0.6.10: full-width row between Chart (order 5) and Somfy update (order 6))');
   const btn = byId.get('clu0001');
-  check(!!btn && btn.group === 'clu0068' && btn.order === 1 && btn.width === 12 && btn.height === 1,
-    'clu0001 must sit in clu0068 at order 1, full width (v0.6.10)');
+  check(!!btn && btn.group === 'clu0068' && btn.order === 1 && btn.width === 6 && btn.height === 1,
+    'clu0001 must sit in clu0068 at order 1, width 6 (v0.6.11: visually aligned with the update groups below)');
+  check(!!btn && !!grp && grp.width === 12 && btn.width === 6,
+    'v0.6.11 pairing: clu0068 group full-width (own-row guarantee) + clu0001 button width 6 (no fixed-pixel mobile overflow)');
   check(!!btn && /both/i.test(btn.tooltip || ''),
     'clu0001 tooltip must say it checks both tabs (v0.6.10)');
   // the button's fixed message must satisfy BOTH entry contracts in one press
