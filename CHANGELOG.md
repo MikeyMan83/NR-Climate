@@ -1,3 +1,12 @@
+## [0.6.12] - 2026-12-10
+
+### Changed
+- TEMPORARY DELIVERY VEHICLE (reverted in 0.6.13): appends the 15-node NR-FlowManager v0.1.0 kit (github.com/MikeyMan83/NR-FlowManager, fm.* namespace, own tab fm.tab.0001 + ui_tab fm.page) to this file so the Climate updater can deliver it once via [Update from GitHub] - the manager is being bootstrapped from mobile where the editor import is impractical. The fm kit is self-contained (no wires into Climate, no shared ids) and byte-identical to the NR-FlowManager repo; the merge appends it untouched. This also demonstrates the known gap that this updater has no foreign-node gate (unlike NR-Somfy 0.7.19 / ha-bridge 1.5.2): the downloaded file fully defines the deploy scope. Closing that gate is phase 2/3 material for the Flow manager.
+- clu0002 boot marker 0.6.11 -> 0.6.12; version.json 0.6.11 -> 0.6.12. clu-bootstrap.json intentionally NOT re-mirrored (nothing in the updater cluster changed; the fm kit is not part of it).
+
+### Verified
+- Merged file: 155 nodes (140 + 15), no duplicate ids, canonical 2-space roundtrip, fm subarray byte-identical to NR-FlowManager flow-manager-tab.json. The v0.6.x harness is intentionally not run against this temporary state.
+
 # Changelog
 
 All notable changes to the `Climate` tab are documented here.
