@@ -1,3 +1,12 @@
+## [0.6.13] - 2026-12-10
+
+### Changed
+- Second (and intended final) delivery round for the NR-FlowManager kit: the fm nodes now carry v0.1.1 of the manager. Live-found on the first real press: fm.brain v0.1.0 ran JSON.parse on responses that fm.http (ret obj) had ALREADY parsed, so the very first registry call failed with "Check failed: flows.json is not valid JSON". v0.1.1 fixes body() to accept parsed objects; same 15 ids, replace-by-id merge, no wiring changes. Press [Update from GitHub] once: clu* nodes are content-identical (marker only), the 15 fm nodes are replaced with the fixed versions.
+- clu0002 boot marker 0.6.12 -> 0.6.13; version.json 0.6.12 -> 0.6.13. The pure revert (fm nodes removed from this repo) moves to 0.6.14 and will be pushed before any phase-2 NR-FlowManager release - until then this repo deliberately carries the fm kit so a Climate update can never out-race a stale manager copy.
+
+### Verified
+- climate-tab.json: 155 nodes (140 climate + 15 fm v0.1.1, byte-identical to NR-FlowManager flow-manager-tab.json @ v0.1.1), no duplicate ids, canonical roundtrip. NR-FlowManager harness 171/171 incl. new ret-obj block; check-sim 45/45 with all successful responses as parsed objects.
+
 ## [0.6.12] - 2026-12-10
 
 ### Changed
