@@ -1,3 +1,12 @@
+## [0.6.14] - 2026-12-10
+
+### Changed
+- Third delivery round for the NR-FlowManager kit (fm v0.1.2): live-found on the first real check - the manager reported the WP update tab as "not found in live flows" because a manual editor Deploy strips the version field from tab nodes (the WP tab repo documents this since its v4.12.8 and reads the running version from the wpu00c2 boot inject payload instead). The fm registry marker now chains the primary tab field with that deploy-proof fallback. Same 15 fm ids, replace-by-id merge.
+- clu0002 boot marker 0.6.13 -> 0.6.14; version.json 0.6.13 -> 0.6.14. The pure revert (fm nodes removed from this repo) moves to 0.6.15 and will be pushed before any phase-2 NR-FlowManager release - until then this repo deliberately carries the fm kit so a Climate update can never out-race a stale manager copy.
+
+### Verified
+- climate-tab.json: 155 nodes (140 climate + 15 fm v0.1.2, byte-identical to NR-FlowManager flow-manager-tab.json @ v0.1.2), no duplicate ids, canonical roundtrip. NR-FlowManager harness 178/178, check-sim 54/54 incl. a scenario mirroring the live WP-tab state.
+
 ## [0.6.13] - 2026-12-10
 
 ### Changed
