@@ -3,6 +3,15 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.5] - 2026-12-10
+
+### Fixed
+- Palette pre-flight live failure ("Climate error — Palette pre-flight failed (status 200). Deploy aborted."): `clu0046` built `GET /nodes` without `Accept: application/json`, so Node-RED's editor API answered with an HTML config blob; `clu0052` saw a non-array payload with status 200 and refused. `clu0042`'s `GET /flows` had the same gap. Both now send `{'Accept':'application/json','Node-RED-API-Version':'v2'}`, mirroring the somfyupd brain's proven header set (its live updates always passed). Latent since v0.4.0; the sims never caught it because the palette mocks feed `clu0052` a proper array directly. Today's first real [Update from GitHub] exposed it.
+- `clu0002` boot marker 0.6.4 -> 0.6.5; `clu-bootstrap.json` re-mirrored (27 nodes, exact copies).
+
+### Verified
+- Harness 362/362 (+5: merge-sim asserts the real `/nodes` request headers; clu0042 + clu0046 source checks; bootstrap exact-copy checks). Migration sim 30/30 (+2: the live GET /flows and GET /nodes msgs must carry the Accept header).
+
 ## [0.6.4] - 2026-12-10
 
 ### Fixed

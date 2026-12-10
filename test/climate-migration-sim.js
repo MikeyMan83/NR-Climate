@@ -88,10 +88,14 @@ r = run('clu0042', { statusCode: 200,
   expected: repoVersion });
 check(Array.isArray(r) && r[1] && r[1].url.endsWith('/flows'),
   'validation must decode the envelope, pass the version gate and proceed to GET /flows (no adminAuth configured)');
+check(r[1].headers && r[1].headers['Accept'] === 'application/json' && r[1].headers['Node-RED-API-Version'] === 'v2',
+  'GET /flows must request JSON (v0.6.5: same Accept header as the somfyupd brain)');
 
 // 4. GET /flows returns the live instance flows
 r = run('clu0046', { statusCode: 200, payload: JSON.parse(JSON.stringify(instance)) });
 check(Array.isArray(r) && r[0] && r[0].url.endsWith('/nodes'), 'merge should proceed to GET /nodes');
+check(r[0].headers && r[0].headers['Accept'] === 'application/json' && r[0].headers['Node-RED-API-Version'] === 'v2',
+  'GET /nodes must request JSON (v0.6.5: without Accept the editor API answers HTML and the palette pre-flight refuses)');
 const stats = flowStore.CLU_stats || {};
 check(stats.carried === repoPhCount, `carried ${stats.carried} != ${repoPhCount} placeholder fields`);
 check(stats.unfilled.length === 0, `unexpected unfilled: ${JSON.stringify(stats.unfilled)}`);

@@ -611,6 +611,8 @@ if (coApi) {
   const out = fn(flowMock, { get: () => undefined }, msgIn);
   check(Array.isArray(out) && out[0] && out[0].method === 'GET' && String(out[0].url).indexOf('/nodes') !== -1,
     'merge sim: should proceed to GET /nodes');
+  check(out[0].headers && out[0].headers['Accept'] === 'application/json' && out[0].headers['Node-RED-API-Version'] === 'v2',
+    'merge sim: GET /nodes must send Accept: application/json (v0.6.5: NR answers an HTML config blob without it, so the palette pre-flight dies with status 200)');
   const stats = flowStore.CLU_stats || {};
   check(stats.carried === repoPhCount, `merge sim: carried ${stats.carried} != ${repoPhCount}`);
   check(stats.added + stats.updated === nodes.length, `merge sim: added(${stats.added})+updated(${stats.updated}) != ${nodes.length}`);
@@ -752,6 +754,26 @@ if (coApi) {
   const bgrp = boot.find(n => n.id === 'clu0066');
   check(!!bgrp && JSON.stringify(bgrp) === JSON.stringify(grp), 'clu-bootstrap.json must carry an exact clu0066 copy');
   check(boot.length === 27, `bootstrap must now carry 27 nodes, found ${boot.length}`);
+})();
+
+// --- v0.6.5: admin API GETs must request JSON (live-found regression) ---
+// The live 0.6.4 pilot died in the palette pre-flight ("Palette pre-flight failed
+// (status 200)"): clu0046 built GET /nodes without Accept: application/json, so
+// Node-RED answered with an HTML config blob and clu0052 refused the non-array
+// payload. clu0042's GET /flows had the same gap. Both now mirror the somfyupd
+// brain's proven header set. The sims missed it because the palette mocks feed
+// clu0052 a proper array directly.
+(function v065() {
+  for (const id of ['clu0042', 'clu0046']) {
+    const n = byId.get(id);
+    check(!!n && n.func.indexOf("var h={'Accept':'application/json','Node-RED-API-Version':'v2'};") !== -1,
+      id + ' must build its admin request headers with Accept: application/json first (v0.6.5)');
+  }
+  const boot = JSON.parse(fs.readFileSync(bootPath, 'utf8'));
+  for (const id of ['clu0042', 'clu0046']) {
+    const b = boot.find(n => n.id === id);
+    check(!!b && b.func === byId.get(id).func, 'clu-bootstrap.json must carry the exact fixed ' + id + ' copy (v0.6.5)');
+  }
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);
