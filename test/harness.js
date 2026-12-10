@@ -35,8 +35,8 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 138,               // v0.6.6: the two Control spacers are gone
-  tabNodes: 136,               // flow nodes with z == tabId (clu0066 ui_group has no z)
+  totalNodes: 139,               // v0.6.8 amendment: + Format DeltaHum line
+  tabNodes: 137,               // flow nodes with z == tabId (clu0066 ui_group has no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
   allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = this tab's own update group (v0.6.4); the Control-group spacers left with v0.6.6
@@ -457,6 +457,38 @@ check(sturingN && sturingN.func.indexOf('daaltempo < 1,0%/uur') !== -1,
     }
     check(!fastStop, 'W2 a 1.5 %/h post-shower decline must keep drying (no plateau)');
   } finally { Date.now = realNow; }
+})();
+
+
+// --- v0.6.8 amendment (pre-install): DeltaHum text -> compact Ventilatie line ---
+(function v068b() {
+  const fmt = byId.get('f0c3a8d1e57b4962');
+  const st = byId.get('9a43413efc876ad0');
+  const t2 = byId.get('ba83535f370b719b');
+  check(!!fmt && fmt.type === 'function' && fmt.z === CFG.tabId, 'Format DeltaHum line node missing (v0.6.8 amendment)');
+  check(!!st && (st.wires[0] || []).indexOf('f0c3a8d1e57b4962') !== -1 &&
+        (st.wires[0] || []).indexOf('ha_vent_status_fn') !== -1 &&
+        (st.wires[0] || []).indexOf('ba83535f370b719b') === -1,
+    'Sturing output 1 must feed the formatter + Status JSON (raw string), not the text directly (v0.6.8 amendment)');
+  check(!!fmt && Array.isArray(fmt.wires) && (fmt.wires[0] || [])[0] === 'ba83535f370b719b',
+    'the formatter must feed the Ventilatie text');
+  check(!!t2 && t2.label === 'Ventilatie', 'the DeltaHum text must be relabeled Ventilatie (v0.6.8 amendment)');
+  check(!!fmt && typeof fmt.x === 'number' && fmt.x > 2240 && fmt.x < 2680,
+    'the formatter must sit between Sturing and the text (forward reading)');
+  let fn = null;
+  try { fn = new Function('msg', fmt.func + '\n'); } catch (e) { fn = null; }
+  check(!!fn, 'the formatter func must parse (v0.6.8 amendment)');
+  if (fn) {
+    const raw = { payload: 'Mode: AUTO | Bad: 60.9 | Woon: 56 | Delta: 4.9 | Vent: true | Hoog: false | Reden: drogen' };
+    const out = fn(raw);
+    check(out !== raw && out.payload === 'Bad 60.9% · Woon 56% · Δ4.9 · AUTO · drogen',
+      'the formatter must render the compact line on a FRESH msg (never mutate the shared payload)');
+    check(out.payload.indexOf('Mode:') === -1 && out.payload.indexOf('Vent:') === -1,
+      'the compact line must not leak raw payload fields');
+    const pass0 = { payload: 'something else' };
+    check(fn(pass0) === pass0,
+      'non-Sturing payloads must pass through untouched (same object)');
+  }
 })();
 
 // --- Status JSON (v0.6.0): reden field, backward compatible ---

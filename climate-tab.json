@@ -1961,7 +1961,7 @@
     "y": 900,
     "wires": [
       [
-        "ba83535f370b719b",
+        "f0c3a8d1e57b4962",
         "ha_vent_status_fn"
       ],
       [
@@ -1979,6 +1979,25 @@
       ],
       [
         "5726d425457f0b6f"
+      ]
+    ]
+  },
+  {
+    "id": "f0c3a8d1e57b4962",
+    "type": "function",
+    "z": "4158a6db1a01f479",
+    "g": "3fee5a7d7c708e86",
+    "name": "Format DeltaHum line",
+    "func": "// v0.6.8 (pre-install amendment): compact line for the Ventilatie dashboard text.\n// Sturing's raw payload stays untouched: Status JSON parses that same string on\n// the same output. This node returns a FRESH msg so the shared payload object\n// can never be mutated.\n// In:  \"Mode: AUTO | Bad: 60.9 | Woon: 56 | Delta: 4.9 | Vent: true | Hoog: false | Reden: drogen\"\n// Out: \"Bad 60.9% · Woon 56% · Δ4.9 · AUTO · drogen\"\nvar p = String(msg.payload || '');\nif (p.indexOf('Mode:') === -1) { return msg; }   // not a Sturing payload: pass through\nvar parts = {};\np.split('|').forEach(function (seg) {\n    var i = seg.indexOf(':');\n    if (i > 0) { parts[seg.slice(0, i).trim()] = seg.slice(i + 1).trim(); }\n});\nvar line = 'Bad ' + (parts.Bad || '?') + '% · Woon ' + (parts.Woon || '?') + '% · Δ' + (parts.Delta || '?') +\n    ' · ' + (parts.Mode || '?') + (parts.Reden ? ' · ' + parts.Reden : '');\nreturn { payload: line };",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "libs": [],
+    "x": 2450,
+    "y": 900,
+    "wires": [
+      [
+        "ba83535f370b719b"
       ]
     ]
   },
@@ -2009,7 +2028,7 @@
     "width": 0,
     "height": 0,
     "name": "",
-    "label": "DeltaHum",
+    "label": "Ventilatie",
     "format": "{{msg.payload}}",
     "layout": "row-spread",
     "className": "",
