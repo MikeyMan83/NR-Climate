@@ -18,7 +18,7 @@
  * (v0.5.1 literals) returns exactly those literals.
  * v0.6.0: also asserts the WTW AUTO state machine (Sturing ventilatie): hysteresis
  * (aan 60/uit 55), direct piek >= 65 bypassing the delta gate, plateau-stop
- * (daaltempo < 0.3%/uur over 45 min) with a 45-min pauze, MANUAL priority, and
+ * (daaltempo < 1.0%/uur over 45 min, winter-tuned v0.6.8) with a 45-min pauze, MANUAL priority, and
  * the additive Status JSON reden field (backward compatible).
  * v0.6.1: also asserts the updater hardening: GitHub contents-API download
  * (base64 envelope decoded in clu0042) with a same-run version.json integrity
@@ -406,6 +406,56 @@ check(sturingN && sturingN.func.indexOf('Climate.Ventilation.Auto') !== -1 &&
     r = run(62);
     check(r.payload.indexOf('Mode: AUTO') !== -1 && r.payload.indexOf('Reden: ') !== -1,
       'Sturing payload must report Mode and Reden');
+  } finally { Date.now = realNow; }
+})();
+
+
+// --- WTW winter tuning (v0.6.8): MIN_DAAL 0.3 -> 1.0 %/h ---
+check(sturingN && sturingN.func.indexOf('var MIN_DAAL = 1.0;') !== -1,
+  'Sturing must pin MIN_DAAL at 1.0 %/h (v0.6.8 winter tuning)');
+check(sturingN && sturingN.func.indexOf('daaltempo < 1,0%/uur') !== -1,
+  'Sturing doc comment must state the 1,0 %/uur plateau threshold (v0.6.8)');
+(function sturingSimWinter() {
+  const node = byId.get('9a43413efc876ad0');
+  if (!node) return;
+  let fn;
+  try { fn = new Function('global', 'msg', node.func + '\n'); }
+  catch (e) { check(false, 'Sturing does not parse (winter sim): ' + e.message); return; }
+  const store = {};
+  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
+  store['Climate.Humidity.Delta'] = 5;
+  store['Climate.Livingroom.Humidity'] = 56;
+  const realNow = Date.now;
+  let t = 0;
+  Date.now = () => t;
+  const MIN = 60 * 1000;
+  const run = (bad) => {
+    store['Climate.Bathroom.Humidity'] = bad;
+    const out = fn(g, {});
+    const red = /Reden: (\w+)/.exec(String(out[0].payload));
+    return { vent: out[1].payload, reden: red ? red[1] : null };
+  };
+  try {
+    // a winter crawl: 0.5 %/h decline must now count as a plateau (at 0.3 it kept drying for hours)
+    t = 60 * MIN; run(62); // drempel start (delta 6 > 5), sinds = 60 min
+    let slowStop = 0;
+    for (let m = 70; m <= 180 && !slowStop; m += 10) {
+      t = m * MIN;
+      const r = run(62 - (m - 60) * 0.5 / 60);
+      if (r.vent === false && r.reden === 'plateau') slowStop = t;
+    }
+    check(!!slowStop, 'W1 a 0.5 %/h decline must trigger the plateau stop (v0.6.8; at MIN_DAAL 0.3 this kept drying)');
+    check(slowStop >= 105 * MIN, 'W1b the winter plateau stop must honor the 45-min minimum run (not before 45 min after the start)');
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    // a fast post-shower decline: 1.5 %/h must keep drying
+    t = 200 * MIN; run(68); // piek start
+    let fastStop = 0;
+    for (let m = 210; m <= 320 && !fastStop; m += 10) {
+      t = m * MIN;
+      const r = run(68 - (m - 200) * 1.5 / 60);
+      if (r.vent === false && r.reden === 'plateau') fastStop = t;
+    }
+    check(!fastStop, 'W2 a 1.5 %/h post-shower decline must keep drying (no plateau)');
   } finally { Date.now = realNow; }
 })();
 

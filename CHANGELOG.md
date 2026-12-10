@@ -3,6 +3,11 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.8] - 2026-12-10
+
+### Changed
+- WTW winter tuning (live-found 10 Dec): the plateau stop decay threshold `MIN_DAAL` rises from 0.3 to 1.0 %/h in `Sturing ventilatie`. December bathrooms decay at only 0.6-1.2 %/h once past the post-shower knee, so with 0.3 %/h a run never counted as a plateau and crawled on toward the <= 55 exit for hours (20.3 h ON in the last 24 h). At 1.0 %/h the plateau stop fires as soon as drying drops below 1.0 %/h after the 45-min minimum run, ending the unproductive tail while the fast post-shower phase (2-3 %/h) stays fully protected. Start gates (>= 65 peak, 60-65 delta band), exit target (<= 55) and the 45-min pause are unchanged.
+
 ## [0.6.7] - 2026-12-10
 
 ### Fixed
