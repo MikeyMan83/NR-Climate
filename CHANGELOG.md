@@ -3,6 +3,15 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.10] - 2026-12-10
+
+### Changed
+- ONE shared [Check for updates] for the whole page (WP update-tab v4.12.6 pattern): the Zonwering & Klimaat page had two check buttons (somfyupd.btn.check in Somfy's Update group + clu0001 in Climate update). `clu0001` moves into a new full-width `clu0068` "Update check" group at order 5.5 (guaranteed its own row above the two half-width update groups), and its single output now feeds BOTH updaters: `somfyupd.brain` (dispatches on `msg.payload === 'check'`) and the Climate chain (`clu0010` has no entry dispatch; `clu0012` only continues into a download when `msg.topic === 'update'`, and the button sends topic `check`). The two entry contracts are satisfied by the one button message, so no fan-out node is needed: the updater cluster stays 26 nodes and the 320x80 canvas layout is untouched. The `clu0001 -> somfyupd.brain` wire is the only cross-tab wire; it survives both merges because each merge exempts foreign ids (Somfy's `owned()` exempts `clu*`, Climate's ownedFn is tab-scoped), and Node-RED tolerates it dangling on instances where NR-Somfy is not installed. `clu0030`/`clu0060` renumber to order 3/4 in clu0066. Companion: NR-Somfy v0.7.19 removes its own check button (its merge drops local-only owned nodes); press Climate first so the page never lacks a check button.
+- `clu0002` boot marker 0.6.9 -> 0.6.10; `clu-bootstrap.json` re-mirrored (28 nodes, exact copies incl. the clu0068 group).
+
+### Verified
+- Harness 397 -> 406 (v0.6.10 section: shared-button shape and payload+topic contracts, single-output dual-wire, exactly-one-cross-wire, clu0067 absence, clu0012 download gate intact; CFG counts 140/137; bootstrap 28 exact copies incl. clu0068; grid/forward/cluster-26 layout checks unchanged and green). Migration sim 35/35 unchanged (dynamic bootstrap import; comment 27 -> 28).
+
 ## [0.6.9] - 2026-12-10
 
 ### Changed

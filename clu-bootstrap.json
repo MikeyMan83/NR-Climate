@@ -7,7 +7,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.9",
+        "v": "0.6.10",
         "vt": "str"
       }
     ],
@@ -48,7 +48,7 @@
     "type": "ui_button",
     "z": "4158a6db1a01f479",
     "name": "Check for updates",
-    "group": "clu0066",
+    "group": "clu0068",
     "format": "{{msg.payload}}",
     "payload": "check",
     "payloadType": "str",
@@ -57,13 +57,14 @@
     "y": 2400,
     "wires": [
       [
+        "somfyupd.brain",
         "clu0010"
       ]
     ],
     "label": "Check for updates",
-    "tooltip": "Fetches this repo's pinned version.json via the GitHub API and shows the result in the [Update status] field. Nothing changes; [Update from GitHub] applies the update when one is available.",
-    "order": 3,
-    "width": 6,
+    "tooltip": "Checks BOTH tabs on this page in one press (WP update-tab pattern): fetches each repo's version.json and shows the result in that updater's [Update status] field. Nothing changes; the [Update from GitHub] buttons apply updates when one is available.",
+    "order": 1,
+    "width": 12,
     "height": 1
   },
   {
@@ -156,7 +157,7 @@
     ],
     "label": "Update from GitHub",
     "tooltip": "Downloads the pinned climate-tab.json from this repo via the GitHub API and deploys it via the local Node-RED Admin API, replacing only this tab's nodes (id-stable merge).",
-    "order": 4,
+    "order": 3,
     "width": 6,
     "height": 1
   },
@@ -414,7 +415,7 @@
     ],
     "label": "Rollback last update",
     "tooltip": "Re-deploys the pre-update snapshot kept in memory context by the last [Update from GitHub]. Nothing changes if no update ran since the last Node-RED restart.",
-    "order": 5,
+    "order": 4,
     "width": 6,
     "height": 1
   },
@@ -499,6 +500,14 @@
     "tab": "21daaeaaf5421973",
     "order": 7,
     "width": 6
+  },
+  {
+    "id": "clu0068",
+    "type": "ui_group",
+    "name": "Update check",
+    "tab": "21daaeaaf5421973",
+    "order": 5.5,
+    "width": 12
   },
   {
     "id": "clu0064",
