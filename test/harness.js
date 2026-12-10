@@ -288,6 +288,20 @@ if (dlN) {
   r = runC('clu0013', { payload: repoVersion });
   check(Array.isArray(r) && String(r[0].payload).indexOf(repoVersion) !== -1,
     'clu0013 boot without a stored outcome must still show the version');
+  // v0.6.7 boot self-heal: a Deploying marker is turned into a verdict
+  file.CLU_lastUpdate = { t: 'x', text: 'Deploying ' + repoVersion + ' - flows restart now.' };
+  r = runC('clu0013', { payload: repoVersion });
+  check(String(r[0].payload).indexOf('verified at boot') !== -1 &&
+        String(file.CLU_lastUpdate.text).indexOf('Update deployed') === 0,
+    'clu0013 must heal a Deploying marker matching the running version (v0.6.7)');
+  file.CLU_lastUpdate = { t: 'x', text: 'Deploying 9.9.9 - flows restart now.' };
+  r = runC('clu0013', { payload: repoVersion });
+  check(String(r[0].payload).indexOf('did NOT complete') !== -1,
+    'clu0013 must flag a Deploying marker whose version never landed (v0.6.7)');
+  file.CLU_lastUpdate = { t: 'x', text: 'Deploying rollback - flows restart now.' };
+  r = runC('clu0013', { payload: repoVersion });
+  check(String(r[0].payload).indexOf('Rolled back') !== -1,
+    'clu0013 must recognize the rollback marker (v0.6.7)');
 /* v0.6.2: fresh-rev rollback (bridge pattern) */
   mem.CLU_previous = { rev: 'stale-rev', flows: [{ id: 'x' }, { id: 'y' }] };
   mem.CLU_token = 'tk';
@@ -784,14 +798,43 @@ if (coApi) {
 // and the two spacer widgets inside Somfy's Control group are dropped.
 (function v066() {
   const t1 = byId.get('d80123d77e2abca0'), t2 = byId.get('ba83535f370b719b');
-  check(!!t1 && t1.group === 'cdd6bc3a70d5012e' && t1.width === 4, 'Windsnelheid text must sit in Current State at width 4 (v0.6.6)');
-  check(!!t2 && t2.group === 'cdd6bc3a70d5012e' && t2.width === 4, 'DeltaHum text must sit in Current State at width 4 (v0.6.6)');
+  check(!!t1 && t1.group === 'cdd6bc3a70d5012e' && t1.width === 0 && t1.order === 7,
+    'Windsnelheid text: full-width (v0.6.7 responsive revert, was width 4) and order 7 so it no longer ties with a Somfy Current State text (live-found collision)');
+  check(!!t2 && t2.group === 'cdd6bc3a70d5012e' && t2.width === 0,
+    'DeltaHum text: full-width (v0.6.7 responsive revert, was width 4; DB1 renders explicit widths as fixed pixels, which broke the page on phones)');
   const ch = byId.get('696454602d32b139');
   check(!!ch && ch.group === '85e909c93386b7a6' && ch.width === 14 && ch.height === 5,
     'Humidity chart must be 14x5 like the other charts (v0.6.6, was width 0)');
   check(!byId.get('e11e395809ffeeaa') && !byId.get('f7052620bb07dad8'),
     'the two Control-group spacers must be gone (v0.6.6)');
   check(!nodes.some(n => n.type === 'ui_spacer'), 'no ui_spacer left on this tab (v0.6.6)');
+})();
+
+// --- v0.6.7: deploy-restart status self-heal (live-found with NR-Somfy v0.7.15) ---
+// A SUCCESSFUL deploy restarts the flows before clu0048 can persist the
+// outcome to the file store, so the Update status kept showing the last
+// RECORDED outcome forever (the v0.6.4 palette failure) while the Version
+// widget already ran the new version. clu0052 / clu0064 now write a
+// 'Deploying <target>' marker BEFORE the POST; clu0013 turns it into a
+// verdict at boot (target == running version -> ok).
+(function v067() {
+  const f52 = (byId.get('clu0052') || {}).func || '';
+  check(f52.indexOf("'Deploying '+tgt") !== -1 &&
+        f52.indexOf("'Deploying '+tgt") < f52.indexOf("msg.url=base+'/flows'; msg.method='POST';"),
+    'clu0052 must write the Deploying marker to the file store BEFORE building the deploy POST (v0.6.7)');
+  const f64 = (byId.get('clu0064') || {}).func || '';
+  check(f64.indexOf("'Deploying rollback - flows restart now.'") !== -1 &&
+        f64.indexOf("'Deploying rollback - flows restart now.'") < f64.indexOf("msg.url=base+'/flows'; msg.method='POST';"),
+    'clu0064 must write the Deploying rollback marker BEFORE the rollback POST (v0.6.7)');
+  const f13 = (byId.get('clu0013') || {}).func || '';
+  check(f13.indexOf("rec.indexOf('Deploying ') === 0") !== -1 && f13.indexOf('did NOT complete') !== -1,
+    'clu0013 boot must turn a Deploying marker into a verdict (match / rollback / incomplete) (v0.6.7)');
+  // the bootstrap must carry the healed copies
+  const boot = JSON.parse(fs.readFileSync(bootPath, 'utf8'));
+  for (const id of ['clu0013', 'clu0052', 'clu0064']) {
+    const b = boot.find(n => n.id === id);
+    check(!!b && b.func === byId.get(id).func, 'clu-bootstrap.json must carry the exact healed ' + id + ' copy (v0.6.7)');
+  }
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

@@ -3,6 +3,16 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.7] - 2026-12-10
+
+### Fixed
+- Mobile responsiveness + Current State row order (live-found with NR-Somfy v0.7.15): DB1 renders an explicit widget width as fixed pixels; the v0.6.6 width-4 sizing made the Windsnelheid and DeltaHum texts cramped boxes on phones, and Windsnelheid sat at order 3, tied with one of Somfy's Current State texts. Both texts revert to width 0 (auto, full group row); Windsnelheid moves to order 7 (DeltaHum keeps 8), so the live rows are deterministic: Somfy's six state texts, then Windsnelheid, then DeltaHum. The Humidity chart keeps its 14x5 sizing.
+- Stale Update status after a successful self-update (live-found on both updaters): the deploy POST restarts the flows before clu0048 can write the outcome to the file store, so the status kept showing the v0.6.4-era "Palette pre-flight failed" forever while the Version widget already ran the new version. clu0052 / clu0064 now write a `Deploying <target>` marker to the file store BEFORE the POST (update + rollback); at boot clu0013 turns it into a verdict: target == running version -> "Update deployed: ok (verified at boot)"; "rollback" -> rolled back; anything else -> "did NOT complete". The heal needs the new code on both ends of a deploy, so the 0.6.6 -> 0.6.7 transition itself still shows the old status; one more [Update from GitHub] press on 0.6.7 (equal-version re-apply) clears it.
+- `clu0002` boot marker 0.6.6 -> 0.6.7; `clu-bootstrap.json` re-mirrored (27 nodes, exact copies).
+
+### Verified
+- Harness 375/375 (+9: Deploying markers before both POSTs, clu0013 boot-heal fixtures with match/rollback/incomplete verdicts, bootstrap exact-copy checks for the healed nodes; Current State text checks now width 0 + order 7). Migration sim 35/35 (+5: the Deploying marker before the deploy POST, boot self-heal verdicts, the rollback marker).
+
 ## [0.6.6] - 2026-12-10
 
 ### Changed

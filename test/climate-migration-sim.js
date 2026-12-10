@@ -128,9 +128,26 @@ check(flowStore.CLU_previous && flowStore.CLU_previous.flows !== flowStore.CLU_m
 const tabTypes = [...new Set(tab.map(n => n.type).filter(t => t && t !== 'tab'))];
 r = run('clu0052', { statusCode: 200, payload: [{ types: tabTypes }] });
 check(Array.isArray(r) && r[0] && r[0].method === 'POST', 'palette OK should produce the deploy POST');
+check(flowStore.CLU_lastUpdate && String(flowStore.CLU_lastUpdate.text).indexOf('Deploying ' + repoVersion) === 0,
+  'palette OK must write the Deploying marker BEFORE the POST (v0.6.7 boot self-heal)');
 let deployed = null; try { deployed = JSON.parse(r[0].payload); } catch (e) {}
 check(deployed && Array.isArray(deployed.flows) && deployed.flows.length === instance.length,
   'deploy body must be the merged flow array');
+
+// 5b. boot self-heal (v0.6.7): the deploy restarts the flows before clu0048
+// can write the outcome, so the next boot reconstructs it from the marker.
+r = run('clu0013', { payload: repoVersion });
+check(String(r[0].payload).indexOf('verified at boot') !== -1 &&
+      String(flowStore.CLU_lastUpdate.text).indexOf('Update deployed') === 0,
+  'boot must heal a Deploying marker matching the running version (v0.6.7)');
+flowStore.CLU_lastUpdate = { t: 'x', text: 'Deploying 9.9.9 - flows restart now.' };
+r = run('clu0013', { payload: repoVersion });
+check(String(r[0].payload).indexOf('did NOT complete') !== -1,
+  'boot must flag a Deploying marker whose version never landed (v0.6.7)');
+flowStore.CLU_lastUpdate = { t: 'x', text: 'Deploying rollback - flows restart now.' };
+r = run('clu0013', { payload: repoVersion });
+check(String(r[0].payload).indexOf('Rolled back') !== -1,
+  'boot must recognize the rollback marker (v0.6.7)');
 
 // 6. deploy result -> toast
 r = run('clu0048', { statusCode: 200, _stats: stats });
@@ -149,6 +166,8 @@ check(r && String(r.payload).includes('connection dropped') && !String(r.payload
 r = run('clu0061', {});
 check(r && r[1] && r[1].method === 'GET' && r[1]._cluRb === true, 'rollback must first GET /flows for a fresh rev (v0.6.2, bridge pattern)');
 r = run('clu0064', { statusCode: 200, payload: { flows: [], rev: 'simrev2' }, _cluRb: true });
+check(String((flowStore.CLU_lastUpdate || {}).text).indexOf('Deploying rollback') === 0,
+  'the rollback POST must be preceded by the Deploying rollback marker (v0.6.7)');
 let rolled = null; try { rolled = JSON.parse(r[0].payload); } catch (e) {}
 check(rolled && rolled.rev === 'simrev2' && JSON.stringify(rolled.flows) === JSON.stringify(instance),
   'rollback body must be byte-identical to the pre-update instance flows, with the FRESH rev');
