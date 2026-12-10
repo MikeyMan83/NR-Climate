@@ -32,8 +32,8 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 137,
-  tabNodes: 136,               // flow nodes with z == tabId
+  totalNodes: 139,
+  tabNodes: 138,               // flow nodes with z == tabId
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
   allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'a2e65bc36447190d'], // owned by SomfyNR
@@ -225,7 +225,14 @@ if (dlN) {
   check(W('clu0048', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0048', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0048 outcomes must reach toast + status');
   check(W('clu0052', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0052 refusals must reach toast + status');
   const r61 = byId.get('clu0061');
-  check(!!r61 && r61.outputs === 2 && W('clu0061', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0061', 1) === JSON.stringify(['clu0047']), 'clu0061 must be 2-output: errors to toast+status, deploy prep to clu0047');
+  check(!!r61 && r61.outputs === 2 && W('clu0061', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0061', 1) === JSON.stringify(['clu0045']), 'clu0061 must be 2-output: errors to toast+status, GET /flows prep to clu0045 (v0.6.2 fresh-rev rollback)');
+  const r64 = byId.get('clu0064');
+  check(!!r64 && r64.outputs === 3 && W('clu0064', 0) === JSON.stringify(['clu0047']) && W('clu0064', 1) === JSON.stringify(['clu0046']) && W('clu0064', 2) === JSON.stringify(['clu0049', 'clu0020']), 'clu0064 must be 3-output: rollback POST to clu0047, pass-through to clu0046, errors to toast+status');
+  check(W('clu0045', 0) === JSON.stringify(['clu0064']), 'clu0045 must feed clu0064 (shared GET /flows for update + rollback)');
+  const verW = byId.get('clu0065');
+  check(!!verW && verW.type === 'ui_text' && verW.group === 'cdd6bc3a70d5012e', 'clu0065 Version widget missing from the Current State group (v0.6.2)');
+  check(W('clu0013', 1) === JSON.stringify(['clu0065']), 'clu0013 out2 must feed the Version widget');
+  check(String((byId.get('clu0049') || {}).name) === 'Toast', 'clu0049 must be named Toast (four-repo consistency)');
   check(W('clu0063', 0) === JSON.stringify(['clu0049', 'clu0020']), 'clu0063 must reach toast + status');
 
   const verEnv = { content: Buffer.from(JSON.stringify({ version: repoVersion })).toString('base64'), encoding: 'base64' };
@@ -267,12 +274,38 @@ if (dlN) {
   mem.CLU_localVersion = repoVersion;
   file.CLU_lastUpdate = { t: '2026-12-10T12:00:00.000Z', text: 'Update deployed: 24 added, 113 updated, 21 local value(s) kept.' };
   r = runC('clu0013', { payload: repoVersion });
-  check(!!r && String(r.payload).indexOf(repoVersion) !== -1 && String(r.payload).indexOf('local value(s) kept') !== -1,
+  check(Array.isArray(r) && String(r[0].payload).indexOf(repoVersion) !== -1 && String(r[0].payload).indexOf('local value(s) kept') !== -1,
     'clu0013 boot must restore version + last outcome into the status line');
+  check(Array.isArray(r) && String((r[1] || {}).payload) === 'Running climate version ' + repoVersion + '.',
+    'clu0013 out2 must feed the Version widget the running version (v0.6.2)');
   delete file.CLU_lastUpdate;
   r = runC('clu0013', { payload: repoVersion });
-  check(!!r && String(r.payload).indexOf(repoVersion) !== -1,
+  check(Array.isArray(r) && String(r[0].payload).indexOf(repoVersion) !== -1,
     'clu0013 boot without a stored outcome must still show the version');
+/* v0.6.2: fresh-rev rollback (bridge pattern) */
+  mem.CLU_previous = { rev: 'stale-rev', flows: [{ id: 'x' }, { id: 'y' }] };
+  mem.CLU_token = 'tk';
+  r = runC('clu0061', {});
+  check(Array.isArray(r) && !r[0] && r[1] && r[1].method === 'GET' && String(r[1].url).endsWith('/flows') && r[1]._cluRb === true,
+    'clu0061 must prep a GET /flows for the rollback, not a direct POST (v0.6.2)');
+  r = runC('clu0064', { statusCode: 200, payload: { flows: [{ id: 'a' }], rev: 'fresh' } });
+  check(Array.isArray(r) && !r[0] && r[1] && r[1].statusCode === 200,
+    'clu0064 must pass a non-rollback GET /flows result through to clu0046');
+  r = runC('clu0064', { statusCode: 200, payload: { flows: [{ id: 'a' }], rev: 'fresh-rev' }, _cluRb: true });
+  let rbBody = null; try { rbBody = JSON.parse(r[0].payload); } catch (e) {}
+  check(Array.isArray(r) && r[0] && r[0].method === 'POST' && r[0].headers['Node-RED-Deployment-Type'] === 'full' &&
+        rbBody && rbBody.rev === 'fresh-rev' && JSON.stringify(rbBody.flows) === JSON.stringify(mem.CLU_previous.flows) && !r[1],
+    'clu0064 must POST the snapshot with the FRESH rev (v0.6.2, bridge pattern)');
+  r = runC('clu0064', { statusCode: 200, payload: [1, 2, 3], _cluRb: true });
+  check(Array.isArray(r) && !r[0] && !r[1] && r[2] && String(r[2].payload).indexOf('legacy array') !== -1,
+    'clu0064 must refuse a legacy array response');
+  delete mem.CLU_previous;
+  r = runC('clu0061', {});
+  check(Array.isArray(r) && r[0] && String(r[0].payload).indexOf('No snapshot') !== -1 && !r[1],
+    'clu0061 without a snapshot must refuse and reach the toast');
+  r = runC('clu0048', { statusCode: 409, _stats: { rolledBack: true } });
+  check(Array.isArray(r) && r[1] && String(r[1].payload).indexOf('Rollback failed') !== -1,
+    'clu0048 must give a rollback 409 its own actionable sentence');
 })();
 
 // --- WTW state topic placeholderized (v0.5.1) ---

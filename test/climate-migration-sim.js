@@ -67,7 +67,8 @@ flowMock.set('CLU_localVersion', repoVersion);
 let r = run('clu0013', { payload: repoVersion });
 check(flowStore.CLU_repo === 'MikeyMan83/NR-Climate', 'boot: CLU_repo set');
 check(flowStore.CLU_adminBase === 'http://127.0.0.1:1880', 'boot: loopback admin base default');
-check(String(r.payload).includes(repoVersion), 'boot status must show the installed version (v0.6.1 boot restore)');
+check(String(r[0].payload).includes(repoVersion), 'boot status must show the installed version (v0.6.1 boot restore)');
+check(String((r[1] || {}).payload) === 'Running climate version ' + repoVersion + '.', 'boot must feed the Version widget (v0.6.2)');
 
 // 2. press [Update from GitHub]: v0.6.1 routes the update through the version check first
 r = run('clu0010', { topic: 'update' });
@@ -140,11 +141,13 @@ r = run('clu0063', { error: { message: 'connect ECONNRESET', source: { id: 'clu0
 check(r && String(r.payload).includes('connection dropped') && !String(r.payload).includes('Nothing was deployed'),
   'a dropped deploy POST must be reported as probably-success (flows restart kills the response)');
 
-// 8. rollback re-deploys the pre-update state
+// 8. rollback re-reads the flows first, then re-deploys the pre-update state (v0.6.2)
 r = run('clu0061', {});
-let rolled = null; try { rolled = JSON.parse(r[1].payload); } catch (e) {}
-check(rolled && JSON.stringify(rolled.flows) === JSON.stringify(instance),
-  'rollback body must be byte-identical to the pre-update instance flows');
+check(r && r[1] && r[1].method === 'GET' && r[1]._cluRb === true, 'rollback must first GET /flows for a fresh rev (v0.6.2, bridge pattern)');
+r = run('clu0064', { statusCode: 200, payload: { flows: [], rev: 'simrev2' }, _cluRb: true });
+let rolled = null; try { rolled = JSON.parse(r[0].payload); } catch (e) {}
+check(rolled && rolled.rev === 'simrev2' && JSON.stringify(rolled.flows) === JSON.stringify(instance),
+  'rollback body must be byte-identical to the pre-update instance flows, with the FRESH rev');
 
 console.log(`climate migration sim: pass=${pass} fail=${fail}`);
 for (const f of failures) console.log('  FAIL: ' + f);

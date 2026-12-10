@@ -3,6 +3,20 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-10
+
+### Changed
+- Four-repo consistency round (with NR-Somfy, HeishamonNR-ha-bridge and HeishamonNR-update-tab):
+  - **Fresh-rev rollback (HeashamonNR-ha-bridge pattern, functional fix):** the rollback POSTed the snapshot's own rev — any deploy in between (editor change, another tab's update) made that rev stale and the rollback would 409 forever. `clu0061` now preps a `GET /flows` instead of a direct POST (out2 rewired to `clu0045`), and the new `clu0064` (3 outputs) sits between the shared `GET /flows` node and the merge: on the rollback path (`_cluRb`) it takes the fresh rev from the response and POSTs the snapshot with it (`Node-RED-Deployment-Type: full`); on the normal update path it passes the message through to `clu0046` unchanged. A rollback 409 gets its own actionable sentence on toast + status; the 401 path clears the token and asks for a retry.
+  - **Version widget:** new `clu0065` **Version** ui_text in the Current State group, fed by `clu0013`'s new second output ("Running climate version X." — the same sentence family as the other three updaters). `clu0013` boot now feeds both the Update status and the Version field.
+  - **Deploy header:** the update deploy (`clu0052`) now carries `Node-RED-Deployment-Type: full`, matching Somfy/WP/bridge.
+  - **Naming:** toast node `CLU update result` → `Toast`; toast topics `CLU error` → `Climate error`.
+- `clu0002` boot marker 0.6.1 -> 0.6.2; `clu-bootstrap.json` re-mirrored (24 -> 26 nodes, exact copies, internal wires only). Placeholder count unchanged at 21, so the first-update toast still reports "21 local value(s) kept". Tab 137 -> 139 nodes.
+
+### Verified
+- test/harness.js: 292 -> 318 checks: clu0061/clu0064/clu0045 wiring, pass-through vs rollback path of the real `clu0064` func (fresh rev, legacy-array refusal, no-snapshot refusal), rollback-409 sentence, Version widget + toast naming, clu0013 two-output boot.
+- test/climate-migration-sim.js: 26 -> 28 checks; the rollback phase now runs the real two-phase chain (GET prepped, snapshot POSTed byte-identically with the fresh rev).
+
 ## [0.6.1] - 2026-12-10
 
 ### Changed

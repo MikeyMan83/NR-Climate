@@ -2566,7 +2566,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.1",
+        "v": "0.6.2",
         "vt": "str"
       }
     ],
@@ -2589,13 +2589,16 @@
     "type": "function",
     "z": "4158a6db1a01f479",
     "name": "set CLU state",
-    "func": "flow.set('CLU_localVersion', String(msg.payload), 'memory');\nflow.set('CLU_adminBase', env.get('CLIMATE_ADMIN_BASE') || 'http://127.0.0.1:1880', 'memory');\nflow.set('CLU_repo', 'MikeyMan83/NR-Climate', 'memory');\n// v0.6.1: restore the last update outcome from the file store - the memory\n// context resets on every deploy restart, the file store survives it.\nvar lu = null; try { lu = flow.get('CLU_lastUpdate', 'file'); } catch (err) { lu = null; }\nvar v = flow.get('CLU_localVersion', 'memory');\nmsg.payload = (lu && lu.text) ? ('Installed v' + v + '. Last: ' + lu.text) : ('Installed v' + v + '. Ready.');\nreturn msg;",
-    "outputs": 1,
+    "func": "flow.set('CLU_localVersion', String(msg.payload), 'memory');\nflow.set('CLU_adminBase', env.get('CLIMATE_ADMIN_BASE') || 'http://127.0.0.1:1880', 'memory');\nflow.set('CLU_repo', 'MikeyMan83/NR-Climate', 'memory');\n// v0.6.1: restore the last update outcome from the file store - the memory\n// context resets on every deploy restart, the file store survives it.\nvar lu = null; try { lu = flow.get('CLU_lastUpdate', 'file'); } catch (err) { lu = null; }\nvar v = flow.get('CLU_localVersion', 'memory');\n// v0.6.2: out1 feeds the Update status field, out2 the Version field\n// (the same \"Running <thing> version <X>.\" family as the other three updaters).\nmsg.payload = (lu && lu.text) ? ('Installed v' + v + '. Last: ' + lu.text) : ('Installed v' + v + '. Ready.');\nvar vmsg = { payload: 'Running climate version ' + v + '.' };\nreturn [msg, vmsg];",
+    "outputs": 2,
     "x": 150,
     "y": 1240,
     "wires": [
       [
         "clu0020"
+      ],
+      [
+        "clu0065"
       ]
     ]
   },
@@ -2744,7 +2747,7 @@
     "type": "function",
     "z": "4158a6db1a01f479",
     "name": "validate tab, prep admin GET /flows",
-    "func": "var TAB='4158a6db1a01f479';\nif(msg.statusCode!==200){ return [null,null,{payload:'Download failed (status '+msg.statusCode+').',topic:'CLU error'}]; }\n// v0.6.1: the tab comes from the GitHub contents API as a base64 envelope\nvar raw;\nif(msg.payload && typeof msg.payload.content==='string' && msg.payload.encoding==='base64'){\n  raw=Buffer.from(msg.payload.content,'base64').toString('utf8');\n}else{ return [null,null,{payload:'Downloaded file is not a valid GitHub API envelope (no base64 content).',topic:'CLU error'}]; }\nvar tab; try{ tab=JSON.parse(raw); }catch(e){ return [null,null,{payload:'Downloaded file is not valid JSON.',topic:'CLU error'}]; }\nif(!Array.isArray(tab)){ return [null,null,{payload:'Tab file is not a JSON array.',topic:'CLU error'}]; }\n// v0.6.1 integrity gate: the tab's own version marker (the clu0002 boot\n// inject payload) must equal the version.json fetched in this same run,\n// so a stale cached file can never deploy silently.\nvar expected=msg.expected||flow.get('CLU_expectedVersion','memory');\nvar bootN=null; for(var b=0;b<tab.length;b++){ if(tab[b] && tab[b].id==='clu0002'){ bootN=tab[b]; break; } }\nvar marker=(bootN&&bootN.props)?((bootN.props.filter(function(p){return p.p==='payload';})[0]||{}).v):null;\nif(expected && marker && marker!==expected){\n  return [null,null,{payload:'Version skew: downloaded tab is '+marker+', version.json says '+expected+'. CDN cache skew - wait a minute and press [Update from GitHub] again. Nothing was deployed.',topic:'CLU error'}];\n}\nvar ids={}, ok=true, hasTab=false;\nfor(var i=0;i<tab.length;i++){ var n=tab[i]; if(!n||!n.id){ok=false;break;} if(ids[n.id]){ok=false;break;} ids[n.id]=1; if(n.id===TAB&&n.type==='tab'){hasTab=true;} }\nif(!ok||!hasTab){ return [null,null,{payload:'Validation failed: bad/missing/duplicate node ids or tab node.',topic:'CLU error'}]; }\nflow.set('CLU_newTab', tab, 'memory');\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar user=env.get('CLIMATE_ADMIN_USER')||'', pass=env.get('CLIMATE_ADMIN_PASS')||'';\nvar h={'Node-RED-API-Version':'v2'};\nvar tok=flow.get('CLU_token','memory');\nif(tok){ h['Authorization']='Bearer '+tok; }\nvar getFlows={ url:base+'/flows', method:'GET', headers:h, payload:'' };\nif(user && !tok){ return [{ url:base+'/auth/token', method:'POST', headers:{'Content-Type':'application/json'}, payload:JSON.stringify({type:'credentials',username:user,password:pass}) }, null, null]; }\nreturn [null, getFlows, null];",
+    "func": "var TAB='4158a6db1a01f479';\nif(msg.statusCode!==200){ return [null,null,{payload:'Download failed (status '+msg.statusCode+').',topic:'Climate error'}]; }\n// v0.6.1: the tab comes from the GitHub contents API as a base64 envelope\nvar raw;\nif(msg.payload && typeof msg.payload.content==='string' && msg.payload.encoding==='base64'){\n  raw=Buffer.from(msg.payload.content,'base64').toString('utf8');\n}else{ return [null,null,{payload:'Downloaded file is not a valid GitHub API envelope (no base64 content).',topic:'Climate error'}]; }\nvar tab; try{ tab=JSON.parse(raw); }catch(e){ return [null,null,{payload:'Downloaded file is not valid JSON.',topic:'Climate error'}]; }\nif(!Array.isArray(tab)){ return [null,null,{payload:'Tab file is not a JSON array.',topic:'Climate error'}]; }\n// v0.6.1 integrity gate: the tab's own version marker (the clu0002 boot\n// inject payload) must equal the version.json fetched in this same run,\n// so a stale cached file can never deploy silently.\nvar expected=msg.expected||flow.get('CLU_expectedVersion','memory');\nvar bootN=null; for(var b=0;b<tab.length;b++){ if(tab[b] && tab[b].id==='clu0002'){ bootN=tab[b]; break; } }\nvar marker=(bootN&&bootN.props)?((bootN.props.filter(function(p){return p.p==='payload';})[0]||{}).v):null;\nif(expected && marker && marker!==expected){\n  return [null,null,{payload:'Version skew: downloaded tab is '+marker+', version.json says '+expected+'. CDN cache skew - wait a minute and press [Update from GitHub] again. Nothing was deployed.',topic:'Climate error'}];\n}\nvar ids={}, ok=true, hasTab=false;\nfor(var i=0;i<tab.length;i++){ var n=tab[i]; if(!n||!n.id){ok=false;break;} if(ids[n.id]){ok=false;break;} ids[n.id]=1; if(n.id===TAB&&n.type==='tab'){hasTab=true;} }\nif(!ok||!hasTab){ return [null,null,{payload:'Validation failed: bad/missing/duplicate node ids or tab node.',topic:'Climate error'}]; }\nflow.set('CLU_newTab', tab, 'memory');\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar user=env.get('CLIMATE_ADMIN_USER')||'', pass=env.get('CLIMATE_ADMIN_PASS')||'';\nvar h={'Node-RED-API-Version':'v2'};\nvar tok=flow.get('CLU_token','memory');\nif(tok){ h['Authorization']='Bearer '+tok; }\nvar getFlows={ url:base+'/flows', method:'GET', headers:h, payload:'' };\nif(user && !tok){ return [{ url:base+'/auth/token', method:'POST', headers:{'Content-Type':'application/json'}, payload:JSON.stringify({type:'credentials',username:user,password:pass}) }, null, null]; }\nreturn [null, getFlows, null];",
     "outputs": 3,
     "x": 150,
     "y": 1600,
@@ -2788,7 +2791,7 @@
     "type": "function",
     "z": "4158a6db1a01f479",
     "name": "store token, GET /flows",
-    "func": "if(msg.statusCode===200 && msg.payload && msg.payload.access_token){\n  flow.set('CLU_token', msg.payload.access_token, 'memory');\n  var base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\n  return [{ url:base+'/flows', method:'GET', headers:{'Node-RED-API-Version':'v2','Authorization':'Bearer '+msg.payload.access_token}, payload:'' }];\n}\nflow.set('CLU_token', null, 'memory');\nvar em='Admin login failed (status '+msg.statusCode+'). Check CLIMATE_ADMIN_USER/PASS env vars.';\nflow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:em},'file');\nreturn [null, { payload: em, topic:'CLU error' } ];",
+    "func": "if(msg.statusCode===200 && msg.payload && msg.payload.access_token){\n  flow.set('CLU_token', msg.payload.access_token, 'memory');\n  var base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\n  return [{ url:base+'/flows', method:'GET', headers:{'Node-RED-API-Version':'v2','Authorization':'Bearer '+msg.payload.access_token}, payload:'' }];\n}\nflow.set('CLU_token', null, 'memory');\nvar em='Admin login failed (status '+msg.statusCode+'). Check CLIMATE_ADMIN_USER/PASS env vars.';\nflow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:em},'file');\nreturn [null, { payload: em, topic:'Climate error' } ];",
     "outputs": 2,
     "x": 150,
     "y": 1680,
@@ -2820,7 +2823,7 @@
     "y": 1720,
     "wires": [
       [
-        "clu0046"
+        "clu0064"
       ]
     ]
   },
@@ -2829,7 +2832,7 @@
     "type": "function",
     "z": "4158a6db1a01f479",
     "name": "merge tab by id, prep POST /flows",
-    "func": "var raw=msg.payload;\nif(msg.statusCode===401){ flow.set('CLU_token',null,'memory'); flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Admin API refused (401).'},'file'); return [null,{payload:'Admin API refused (401). Press [Update from GitHub] again to re-login.',topic:'CLU error'}]; }\nvar isV2 = !Array.isArray(raw) && raw && Array.isArray(raw.flows);\nvar flows = isV2 ? raw.flows : (Array.isArray(raw)?raw:null);\nvar rev = isV2 ? raw.rev : null;\nif(!flows){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Cannot read flows via Admin API (status '+msg.statusCode+').'},'file'); return [null,{payload:'Cannot read flows via Admin API (status '+msg.statusCode+'). Set CLIMATE_ADMIN_BASE if needed.',topic:'CLU error'}]; }\n// snapshot for [Rollback last update]: deep copy - the merge below mutates\n// `flows` in place, an aliased snapshot would roll back to the merged state.\nflow.set('CLU_previous', {rev:rev, flows:JSON.parse(JSON.stringify(flows))}, 'memory');\nvar tab=flow.get('CLU_newTab','memory');\nvar TABID='4158a6db1a01f479';\nvar ownedFn=function(n){ return n && (n.id===TABID || n.z===TABID); };\n// [carryOver:begin]\n// Drop-in merge helper (P0). The repo ships ${...} placeholders for house-specific\n// values; the instance carries the filled values. carryOverNode copies every local\n// value into its downloaded counterpart whenever the downloaded field is a\n// placeholder and the local field is a filled string. Code fields (func, info,\n// template) are never touched: they legitimately contain ${} inside JS and must\n// always come from the repo. Returns the number of values carried.\nvar CO_SKIP = { func: 1, info: 1, template: 1 };\nvar CO_RE = /\\$\\{[^}]*\\}/;\nfunction coIsPh(v) { return typeof v === 'string' && CO_RE.test(v); }\nfunction carryOverNode(down, local) {\n    var carried = 0;\n    if (!down || !local || typeof down !== 'object' || typeof local !== 'object') return 0;\n    for (var k in down) {\n        if (CO_SKIP[k]) continue;\n        var d = down[k], l = local[k];\n        if (coIsPh(d)) {\n            if (typeof l === 'string' && l.length > 0 && !coIsPh(l)) { down[k] = l; carried++; }\n        } else if (d && typeof d === 'object' && l && typeof l === 'object') {\n            carried += carryOverNode(d, l);\n        }\n    }\n    return carried;\n}\n// carryOverTab(downloaded, localFlows, ownedFn):\n//  - applies carry-over to every downloaded node that exists locally\n//  - collects the report: carried count and per-node list of placeholders that\n//    stayed unfilled (no local counterpart, or local value is itself a placeholder)\nfunction carryOverTab(downloaded, localFlows, ownedFn) {\n    var localById = {};\n    for (var i = 0; i < localFlows.length; i++) localById[localFlows[i].id] = localFlows[i];\n    var carried = 0, unfilled = [], seen = {};\n    function scan(o, acc) {\n        for (var k in o) {\n            if (CO_SKIP[k]) continue;\n            var v = o[k];\n            if (coIsPh(v)) acc.push(k);\n            else if (v && typeof v === 'object') scan(v, acc);\n        }\n    }\n    for (var j = 0; j < downloaded.length; j++) {\n        var n = downloaded[j]; seen[n.id] = 1;\n        var local = localById[n.id];\n        if (local) carried += carryOverNode(n, local);\n        if (ownedFn(n)) {\n            var fields = [];\n            scan(n, fields);\n            if (fields.length) unfilled.push({ id: n.id, name: n.name || n.id, fields: fields.slice(0, 4) });\n        }\n    }\n    return { carried: carried, unfilled: unfilled };\n}\n// [carryOver:end]\nvar report = carryOverTab(tab, flows, ownedFn);\nvar map={}; for(var i2=0;i2<flows.length;i2++){ map[flows[i2].id]=i2; }\nvar added=0, updated=0;\nfor(var j2=0;j2<tab.length;j2++){ var n2=tab[j2]; if(map[n2.id]!==undefined){ flows[map[n2.id]]=n2; updated++; } else { flows.push(n2); map[n2.id]=flows.length-1; added++; } }\nflow.set('CLU_merged', {rev:rev, flows:flows}, 'memory');\nflow.set('CLU_stats', {added:added, updated:updated, carried:report.carried, unfilled:report.unfilled}, 'memory');\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/nodes'; msg.method='GET'; msg.headers=h; msg.payload='';\nreturn [msg, null];\n",
+    "func": "var raw=msg.payload;\nif(msg.statusCode===401){ flow.set('CLU_token',null,'memory'); flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Admin API refused (401).'},'file'); return [null,{payload:'Admin API refused (401). Press [Update from GitHub] again to re-login.',topic:'Climate error'}]; }\nvar isV2 = !Array.isArray(raw) && raw && Array.isArray(raw.flows);\nvar flows = isV2 ? raw.flows : (Array.isArray(raw)?raw:null);\nvar rev = isV2 ? raw.rev : null;\nif(!flows){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Cannot read flows via Admin API (status '+msg.statusCode+').'},'file'); return [null,{payload:'Cannot read flows via Admin API (status '+msg.statusCode+'). Set CLIMATE_ADMIN_BASE if needed.',topic:'Climate error'}]; }\n// snapshot for [Rollback last update]: deep copy - the merge below mutates\n// `flows` in place, an aliased snapshot would roll back to the merged state.\nflow.set('CLU_previous', {rev:rev, flows:JSON.parse(JSON.stringify(flows))}, 'memory');\nvar tab=flow.get('CLU_newTab','memory');\nvar TABID='4158a6db1a01f479';\nvar ownedFn=function(n){ return n && (n.id===TABID || n.z===TABID); };\n// [carryOver:begin]\n// Drop-in merge helper (P0). The repo ships ${...} placeholders for house-specific\n// values; the instance carries the filled values. carryOverNode copies every local\n// value into its downloaded counterpart whenever the downloaded field is a\n// placeholder and the local field is a filled string. Code fields (func, info,\n// template) are never touched: they legitimately contain ${} inside JS and must\n// always come from the repo. Returns the number of values carried.\nvar CO_SKIP = { func: 1, info: 1, template: 1 };\nvar CO_RE = /\\$\\{[^}]*\\}/;\nfunction coIsPh(v) { return typeof v === 'string' && CO_RE.test(v); }\nfunction carryOverNode(down, local) {\n    var carried = 0;\n    if (!down || !local || typeof down !== 'object' || typeof local !== 'object') return 0;\n    for (var k in down) {\n        if (CO_SKIP[k]) continue;\n        var d = down[k], l = local[k];\n        if (coIsPh(d)) {\n            if (typeof l === 'string' && l.length > 0 && !coIsPh(l)) { down[k] = l; carried++; }\n        } else if (d && typeof d === 'object' && l && typeof l === 'object') {\n            carried += carryOverNode(d, l);\n        }\n    }\n    return carried;\n}\n// carryOverTab(downloaded, localFlows, ownedFn):\n//  - applies carry-over to every downloaded node that exists locally\n//  - collects the report: carried count and per-node list of placeholders that\n//    stayed unfilled (no local counterpart, or local value is itself a placeholder)\nfunction carryOverTab(downloaded, localFlows, ownedFn) {\n    var localById = {};\n    for (var i = 0; i < localFlows.length; i++) localById[localFlows[i].id] = localFlows[i];\n    var carried = 0, unfilled = [], seen = {};\n    function scan(o, acc) {\n        for (var k in o) {\n            if (CO_SKIP[k]) continue;\n            var v = o[k];\n            if (coIsPh(v)) acc.push(k);\n            else if (v && typeof v === 'object') scan(v, acc);\n        }\n    }\n    for (var j = 0; j < downloaded.length; j++) {\n        var n = downloaded[j]; seen[n.id] = 1;\n        var local = localById[n.id];\n        if (local) carried += carryOverNode(n, local);\n        if (ownedFn(n)) {\n            var fields = [];\n            scan(n, fields);\n            if (fields.length) unfilled.push({ id: n.id, name: n.name || n.id, fields: fields.slice(0, 4) });\n        }\n    }\n    return { carried: carried, unfilled: unfilled };\n}\n// [carryOver:end]\nvar report = carryOverTab(tab, flows, ownedFn);\nvar map={}; for(var i2=0;i2<flows.length;i2++){ map[flows[i2].id]=i2; }\nvar added=0, updated=0;\nfor(var j2=0;j2<tab.length;j2++){ var n2=tab[j2]; if(map[n2.id]!==undefined){ flows[map[n2.id]]=n2; updated++; } else { flows.push(n2); map[n2.id]=flows.length-1; added++; } }\nflow.set('CLU_merged', {rev:rev, flows:flows}, 'memory');\nflow.set('CLU_stats', {added:added, updated:updated, carried:report.carried, unfilled:report.unfilled}, 'memory');\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/nodes'; msg.method='GET'; msg.headers=h; msg.payload='';\nreturn [msg, null];\n",
     "outputs": 2,
     "x": 150,
     "y": 1760,
@@ -2870,7 +2873,7 @@
     "type": "function",
     "z": "4158a6db1a01f479",
     "name": "deploy result",
-    "func": "if(msg.statusCode>=200 && msg.statusCode<300){\n  var s=msg._stats||{};\n  if(s.rolledBack){\n    msg.payload='Rollback deployed: pre-update snapshot restored. Flows restart now.';\n  } else {\n    msg.payload='Update deployed: '+(s.added||0)+' added, '+(s.updated||0)+' updated, '+(s.carried||0)+' local value(s) kept.';\n    if(s.unfilled && s.unfilled.length){\n      msg.payload+=' UNFILLED placeholder(s) in '+s.unfilled.length+' node(s) - fill by hand: '+s.unfilled.slice(0,5).map(function(u){return u.name;}).join(', ')+(s.unfilled.length>5?', ...':'')+'.';\n    }\n    msg.payload+=' Flows restart now. (Use [Rollback last update] to undo.)';\n  }\n  flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:String(msg.payload)},'file');\n  return [msg, null];\n}\nvar em='Deploy failed (status '+msg.statusCode+'). Nothing was changed on conflict (409). Press [Update from GitHub] to retry with a fresh rev.';\nflow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:em},'file');\nreturn [null, { payload: em, topic:'CLU error' } ];",
+    "func": "if(msg.statusCode>=200 && msg.statusCode<300){\n  var s=msg._stats||{};\n  if(s.rolledBack){\n    msg.payload='Rollback deployed: pre-update snapshot restored. Flows restart now.';\n  } else {\n    msg.payload='Update deployed: '+(s.added||0)+' added, '+(s.updated||0)+' updated, '+(s.carried||0)+' local value(s) kept.';\n    if(s.unfilled && s.unfilled.length){\n      msg.payload+=' UNFILLED placeholder(s) in '+s.unfilled.length+' node(s) - fill by hand: '+s.unfilled.slice(0,5).map(function(u){return u.name;}).join(', ')+(s.unfilled.length>5?', ...':'')+'.';\n    }\n    msg.payload+=' Flows restart now. (Use [Rollback last update] to undo.)';\n  }\n  flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:String(msg.payload)},'file');\n  return [msg, null];\n}\nvar em=(msg.statusCode===409 && msg._stats && msg._stats.rolledBack)\n  ? 'Rollback failed: flows changed meanwhile (rev conflict). Press [Rollback last update] again.'\n  : 'Deploy failed (status '+msg.statusCode+'). Nothing was changed on conflict (409). Press [Update from GitHub] to retry with a fresh rev.';\nflow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:em},'file');\nreturn [null, { payload: em, topic:'Climate error' } ];",
     "outputs": 2,
     "x": 150,
     "y": 1840,
@@ -2889,7 +2892,7 @@
     "id": "clu0049",
     "type": "ui_toast",
     "z": "4158a6db1a01f479",
-    "name": "CLU update result",
+    "name": "Toast",
     "position": "top right",
     "displayTime": "5",
     "x": 150,
@@ -2923,7 +2926,7 @@
     "type": "function",
     "z": "4158a6db1a01f479",
     "name": "palette check + snapshot + prep POST",
-    "func": "var merged=flow.get('CLU_merged','memory');\nif(msg.statusCode!==200 || !Array.isArray(msg.payload)){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Palette pre-flight failed (status '+msg.statusCode+').'},'file'); return [null,{payload:'Palette pre-flight failed (status '+msg.statusCode+'). Deploy aborted.',topic:'CLU error'}]; }\nvar types={}; for(var i=0;i<msg.payload.length;i++){ var m=msg.payload[i]; var ts=m.types||m.nodes||[]; for(var j=0;j<ts.length;j++){ types[ts[j]]=1; } if(Array.isArray(m.nodes)){ for(var k=0;k<m.nodes.length;k++){ var nt=(m.nodes[k]&&m.nodes[k].types)||[]; for(var l=0;l<nt.length;l++){ types[nt[l]]=1; } } } }\nvar tab=flow.get('CLU_newTab','memory'); var missing=[];\nfor(var k2=0;k2<tab.length;k2++){ var t=tab[k2].type;\n  // 'tab' and 'group' are editor constructs, never registered palette types\n  if(t==='tab'||t==='group'){ continue; }\n  if(!types[t]){ missing.push(t+' ('+(tab[k2].name||tab[k2].id)+')'); } }\nif(missing.length){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Refused: node type(s) not in palette.'},'file'); return [null,{payload:'Refused: node type(s) not in palette: '+missing.join(', ')+'. Deploy aborted.',topic:'CLU error'}]; }\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2','Content-Type':'application/json'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/flows'; msg.method='POST'; msg.headers=h;\nmsg.payload=JSON.stringify({rev:merged.rev, flows:merged.flows});\nmsg._stats=flow.get('CLU_stats','memory')||{};\nreturn [msg, null];\n",
+    "func": "var merged=flow.get('CLU_merged','memory');\nif(msg.statusCode!==200 || !Array.isArray(msg.payload)){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Palette pre-flight failed (status '+msg.statusCode+').'},'file'); return [null,{payload:'Palette pre-flight failed (status '+msg.statusCode+'). Deploy aborted.',topic:'Climate error'}]; }\nvar types={}; for(var i=0;i<msg.payload.length;i++){ var m=msg.payload[i]; var ts=m.types||m.nodes||[]; for(var j=0;j<ts.length;j++){ types[ts[j]]=1; } if(Array.isArray(m.nodes)){ for(var k=0;k<m.nodes.length;k++){ var nt=(m.nodes[k]&&m.nodes[k].types)||[]; for(var l=0;l<nt.length;l++){ types[nt[l]]=1; } } } }\nvar tab=flow.get('CLU_newTab','memory'); var missing=[];\nfor(var k2=0;k2<tab.length;k2++){ var t=tab[k2].type;\n  // 'tab' and 'group' are editor constructs, never registered palette types\n  if(t==='tab'||t==='group'){ continue; }\n  if(!types[t]){ missing.push(t+' ('+(tab[k2].name||tab[k2].id)+')'); } }\nif(missing.length){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:'Refused: node type(s) not in palette.'},'file'); return [null,{payload:'Refused: node type(s) not in palette: '+missing.join(', ')+'. Deploy aborted.',topic:'Climate error'}]; }\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2','Content-Type':'application/json','Node-RED-Deployment-Type':'full'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/flows'; msg.method='POST'; msg.headers=h;\nmsg.payload=JSON.stringify({rev:merged.rev, flows:merged.flows});\nmsg._stats=flow.get('CLU_stats','memory')||{};\nreturn [msg, null];\n",
     "outputs": 2,
     "x": 150,
     "y": 1940,
@@ -2959,8 +2962,8 @@
     "id": "clu0061",
     "type": "function",
     "z": "4158a6db1a01f479",
-    "name": "prep rollback POST",
-    "func": "// v0.6.1: two outputs - errors go to the toast/status, only a real deploy\n// prepped message reaches the POST node (the old single-output shape sent\n// the no-snapshot text INTO the http node, producing a misleading error).\nvar snap=flow.get('CLU_previous','memory');\nif(!snap || !snap.flows){\n  var em='No snapshot available. Nothing to roll back to.';\n  flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:em},'file');\n  return [{payload:em,topic:'CLU error'}, null];\n}\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2','Content-Type':'application/json'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/flows'; msg.method='POST'; msg.headers=h;\nmsg.payload=JSON.stringify({rev:snap.rev, flows:snap.flows});\nmsg._stats={rolledBack:true};\nreturn [null, msg];",
+    "name": "prep rollback GET /flows",
+    "func": "// v0.6.2: fresh-rev rollback (HeishamonNR-ha-bridge pattern): re-read the\n// CURRENT flows first, then POST the snapshot with that fresh rev. The\n// snapshot's own rev goes stale the moment anything else deploys, and a\n// stale rev would 409 forever.\n// Two outputs: errors go to the toast/status, only the GET prep message\n// reaches the /flows node (never send error text into an http node).\nvar snap=flow.get('CLU_previous','memory');\nif(!snap || !snap.flows){\n  var em='No snapshot available. Nothing to roll back to.';\n  flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:em},'file');\n  return [{payload:em,topic:'Climate error'}, null];\n}\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2','Accept':'application/json'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/flows'; msg.method='GET'; msg.headers=h; msg.payload='';\nmsg._cluRb=true;\nreturn [null, msg];",
     "outputs": 2,
     "x": 150,
     "y": 2020,
@@ -2970,7 +2973,7 @@
         "clu0020"
       ],
       [
-        "clu0047"
+        "clu0045"
       ]
     ]
   },
@@ -3007,6 +3010,44 @@
     "x": 150,
     "y": 2100,
     "wires": [
+      [
+        "clu0049",
+        "clu0020"
+      ]
+    ]
+  },
+  {
+    "id": "clu0065",
+    "type": "ui_text",
+    "z": "4158a6db1a01f479",
+    "name": "Version",
+    "group": "cdd6bc3a70d5012e",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "format": "{{msg.payload}}",
+    "layout": "row",
+    "x": 150,
+    "y": 1560,
+    "wires": []
+  },
+  {
+    "id": "clu0064",
+    "type": "function",
+    "z": "4158a6db1a01f479",
+    "name": "prep rollback POST (fresh rev)",
+    "func": "// v0.6.2: sits between the shared GET /flows node (clu0045) and the merge.\n// Normal update path: pass the message through unchanged to clu0046.\n// Rollback path (_cluRb, set by clu0061): take the FRESH rev from this\n// response and POST the pre-update snapshot with it (bridge pattern - the\n// snapshot's own rev may be stale and would 409 forever).\nif(!msg._cluRb){ return [null, msg, null]; }\nvar em=function(t){ flow.set('CLU_lastUpdate',{t:new Date().toISOString(),text:t},'file'); return [null,null,{payload:t,topic:'Climate error'}]; };\nif(msg.statusCode===401){\n  flow.set('CLU_token',null,'memory');\n  return em('Admin API refused (401). Press [Rollback last update] again.');\n}\nif(msg.statusCode!==200){ return em('Rollback: reading the current flows failed (status '+msg.statusCode+'). Nothing was changed.'); }\nvar o=msg.payload;\nif(typeof o==='string'){ try{ o=JSON.parse(o); }catch(e){ return em('Rollback: the current flows response was not valid JSON.'); } }\nif(!o || Array.isArray(o) || !Array.isArray(o.flows) || o.rev===undefined){\n  return em('Rollback: the Admin API returned a legacy array (no {flows, rev}). Nothing was changed.');\n}\nvar snap=flow.get('CLU_previous','memory');\nif(!snap || !snap.flows){ return em('No snapshot available. Nothing to roll back to.'); }\nvar base=flow.get('CLU_adminBase','memory')||'http://127.0.0.1:1880';\nvar h={'Node-RED-API-Version':'v2','Content-Type':'application/json','Node-RED-Deployment-Type':'full'}; var tok=flow.get('CLU_token','memory'); if(tok){ h['Authorization']='Bearer '+tok; }\nmsg.url=base+'/flows'; msg.method='POST'; msg.headers=h;\nmsg.payload=JSON.stringify({rev:o.rev, flows:snap.flows});\nmsg._stats={rolledBack:true};\nreturn [msg, null, null];",
+    "outputs": 3,
+    "timeout": "",
+    "x": 370,
+    "y": 1720,
+    "wires": [
+      [
+        "clu0047"
+      ],
+      [
+        "clu0046"
+      ],
       [
         "clu0049",
         "clu0020"
