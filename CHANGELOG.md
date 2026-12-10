@@ -3,6 +3,17 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.4] - 2026-12-10
+
+### Fixed
+- Labeled "Climate update" group on the Zonneschermen page (with NR-Somfy v0.7.13): the three updater buttons shipped without a `label` field, so dashboard DB1 rendered them as blank buttons, and the updater widgets sat inside Somfy-owned groups (Control / Current State) next to Somfy's own Update group — "two sets of updates on one page". New `clu0066` ui_group "Climate update" (Somfy page, order 6, width 6, same shape as `somfyupd.grp.update`); Version (order 1), Update status (order 2), [Check for updates] (order 3), [Update from GitHub] (order 4), [Rollback last update] (order 5) now live there, mirroring the somfyupd widget pattern (labels, tooltips, width 6 / height 1 buttons, col-left ui_texts). The pre-0.5.x sensor widgets that Somfy's groups have hosted since the beginning are untouched by design.
+- Rollout order: update NR-Somfy (v0.7.13, owned() clu-prefix exemption) FIRST, then this tab — otherwise the next Somfy merge would delete the new group until a Climate re-update.
+- `clu0002` boot marker 0.6.3 -> 0.6.4; `clu-bootstrap.json` re-mirrored (27 nodes incl. the ui_group, exact copies).
+
+### Verified
+- Harness 357/357 (+30: exactly-one-ui_group shape, per-widget label/tooltip/order/group asserts, bootstrap clu0066 copy; the palette-sim mock now registers `ui_group`/`ui_tab` like the real DB1 palette — live-verified via today's Somfy update). Migration sim 28/28 (bootstrap import auto-covers the 27th node).
+
+
 ## [0.6.3] - 2026-12-10
 
 ### Changed

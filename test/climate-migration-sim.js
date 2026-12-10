@@ -1,7 +1,7 @@
 'use strict';
 /* Migration-path simulation: exactly what happens on the live instance.
  * - local flows = old flow (repo tab minus clu nodes, every placeholder filled
- *   with a stand-in REAL_ value) + the 24 bootstrap nodes imported from
+ *   with a stand-in REAL_ value) + the 27 bootstrap nodes imported from
  *   clu-bootstrap.json (nothing removed, nothing else touched)
  * - press [Update from GitHub] -> the REAL distributed brain (clu0030 ->
  *   clu0010 -> clu0012 version gate -> clu0040 -> clu0042 envelope decode

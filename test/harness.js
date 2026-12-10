@@ -35,11 +35,11 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 139,
-  tabNodes: 138,               // flow nodes with z == tabId
+  totalNodes: 140,
+  tabNodes: 138,               // flow nodes with z == tabId (clu0066 ui_group has no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
-  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'a2e65bc36447190d'], // owned by SomfyNR
+  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'a2e65bc36447190d', 'clu0066'], // first 4 owned by SomfyNR; clu0066 = this tab's own update group (v0.6.4)
   allowedBrokers: ['92e5b2c.00a8b5'],
   allowedServers: [],
   linkOutTargets: [ // link in node ids on the HeishaMoNR [WP Input] tab
@@ -96,12 +96,15 @@ for (const n of onTab) {
 }
 check(wireStrays.length === 0, `wire targets outside tab set: ${wireStrays.join(', ')}`);
 
-// --- no dashboard ownership: widgets live on SomfyNR's groups ---
+// --- dashboard ownership: widgets live on SomfyNR's groups, except the
+// tab's own "Climate update" group (clu0066, v0.6.4) on the same page ---
 check(nodes.filter(n => n.type === 'ui_tab').length === 0, 'unexpected ui_tab node');
-check(nodes.filter(n => n.type === 'ui_group').length === 0, 'unexpected ui_group node');
+const grpNodes = nodes.filter(n => n.type === 'ui_group');
+check(grpNodes.length === 1 && grpNodes[0].id === 'clu0066',
+  `expected exactly one ui_group node: clu0066, found ${grpNodes.map(n => n.id).join(', ') || 'none'}`);
 const groupRefs = new Set(nodes.map(n => n.group).filter(Boolean));
 for (const gref of groupRefs) {
-  check(CFG.allowedGroups.includes(gref), `widget group ${gref} not in the SomfyNR-owned allowlist`);
+  check(CFG.allowedGroups.includes(gref), `widget group ${gref} not in the allowed-group list`);
 }
 
 // --- config node references ---
@@ -233,7 +236,7 @@ if (dlN) {
   check(!!r64 && r64.outputs === 3 && W('clu0064', 0) === JSON.stringify(['clu0047']) && W('clu0064', 1) === JSON.stringify(['clu0046']) && W('clu0064', 2) === JSON.stringify(['clu0049', 'clu0020']), 'clu0064 must be 3-output: rollback POST to clu0047, pass-through to clu0046, errors to toast+status');
   check(W('clu0045', 0) === JSON.stringify(['clu0064']), 'clu0045 must feed clu0064 (shared GET /flows for update + rollback)');
   const verW = byId.get('clu0065');
-  check(!!verW && verW.type === 'ui_text' && verW.group === 'cdd6bc3a70d5012e', 'clu0065 Version widget missing from the Current State group (v0.6.2)');
+  check(!!verW && verW.type === 'ui_text' && verW.group === 'clu0066', 'clu0065 Version widget must sit in the Climate update group clu0066 (v0.6.4; was Current State)');
   check(W('clu0013', 1) === JSON.stringify(['clu0065']), 'clu0013 out2 must feed the Version widget');
   check(String((byId.get('clu0049') || {}).name) === 'Toast', 'clu0049 must be named Toast (four-repo consistency)');
   check(W('clu0063', 0) === JSON.stringify(['clu0049', 'clu0020']), 'clu0063 must reach toast + status');
@@ -638,7 +641,9 @@ if (coApi) {
   const pal = [
     { types: ['inject', 'function', 'change', 'debug', 'catch', 'http request', 'json', 'smooth',
               'mqtt in', 'mqtt out', 'link out', 'comment', 'delay', 'trigger', 'switch'] },
-    { types: ['ui_spacer', 'ui_chart', 'ui_text', 'ui_button', 'ui_toast'] },
+    // DB1 dashboard palette also registers ui_tab/ui_group (live-verified: today's
+    // Somfy update ships somfyupd.grp.update + ui_tab and passed this same check)
+    { types: ['ui_spacer', 'ui_chart', 'ui_text', 'ui_button', 'ui_toast', 'ui_group', 'ui_tab'] },
     { types: ['openweathermap in'] },
   ];
   flowStore.CLU_newTab = nodes;
@@ -711,6 +716,42 @@ if (coApi) {
     check(!!o && o.x === 5180, `${id} must sit in the rightmost output column (x 5180)`);
   }
   // bootstrap keeps mirroring the tab exactly (positions included)
+})();
+
+// --- v0.6.4: labeled "Climate update" group (clu0066) on the Zonneschermen page ---
+// The updater buttons previously had no label field (DB1 rendered them blank) and
+// the widgets sat in Somfy-owned groups next to Somfy's own Update group ("two
+// sets of updates on one page"). v0.6.4 gives the kit its own group, mirroring
+// the somfyupd.grp.update pattern, and requires label + tooltip on every widget.
+(function v064() {
+  const grp = byId.get('clu0066');
+  check(!!grp && grp.type === 'ui_group' && grp.name === 'Climate update' &&
+        grp.tab === '21daaeaaf5421973' && grp.order === 6 && grp.width === 6,
+    'clu0066 ui_group wrong shape (v0.6.4: Climate update, Somfy page, order 6, width 6)');
+  const expect = [
+    ['clu0065', 'ui_text',   'Version',              1],
+    ['clu0020', 'ui_text',   'Update status',        2],
+    ['clu0001', 'ui_button', 'Check for updates',    3],
+    ['clu0030', 'ui_button', 'Update from GitHub',   4],
+    ['clu0060', 'ui_button', 'Rollback last update', 5],
+  ];
+  for (const [id, type, label, order] of expect) {
+    const w = byId.get(id);
+    check(!!w && w.type === type, `${id} must stay type ${type}`);
+    check(!!w && w.label === label, `${id} must carry label "${label}" (v0.6.4: buttons rendered blank without it)`);
+    check(!!w && w.group === 'clu0066' && w.order === order, `${id} must sit in clu0066 with order ${order}`);
+    if (type === 'ui_button') {
+      check(!!w && typeof w.tooltip === 'string' && w.tooltip.length > 40, `${id} must carry a tooltip (somfyupd.btn.* pattern)`);
+      check(!!w && w.width === 6 && w.height === 1, `${id} must be width 6 / height 1 (somfyupd.btn.* pattern)`);
+    } else {
+      check(!!w && w.width === 6 && w.height === 2 && w.layout === 'col-left', `${id} must mirror somfyupd.ui.* sizing (width 6, height 2, col-left)`);
+    }
+  }
+  // the group must ride along in the one-time bootstrap too (exact copy)
+  const boot = JSON.parse(fs.readFileSync(bootPath, 'utf8'));
+  const bgrp = boot.find(n => n.id === 'clu0066');
+  check(!!bgrp && JSON.stringify(bgrp) === JSON.stringify(grp), 'clu-bootstrap.json must carry an exact clu0066 copy');
+  check(boot.length === 27, `bootstrap must now carry 27 nodes, found ${boot.length}`);
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

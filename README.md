@@ -2,9 +2,9 @@
 
 Versioned source of the **Climate** (room climate + WTW ventilation) Node-RED flow tab, extracted from a HeishaMoNR-based Node-RED instance (NR 5.0.1, dashboard DB1).
 
-- `climate-tab.json` — complete flow tab `Climate`: 139 nodes = 138 flow nodes + tab node (v0.1.0 baseline: 114, byte-verified against the 2026-12-02 export; v0.2.0 genericized; v0.3.0 self-update + OWM consolidation; v0.4.0 updater hardening; v0.5.0 drop-in carry-over + pre-flight/rollback fixes; v0.5.1 catch/reporter + WTW state topic + cache-buster + bootstrap; v0.5.2 Shelly/Domoticz topic sweep; v0.6.0 WTW AUTO state machine (hysteresis, plateau-stop, reason field); v0.6.1 updater hardening (GitHub contents-API download, same-run version gate, 60s http timeouts, persistent update status); v0.6.2 four-repo consistency (fresh-rev rollback, Version widget, Toast naming); v0.6.3 editor-canvas layout (updater band below the original flow, left to right) — see [CHANGELOG.md](CHANGELOG.md)).
+- `climate-tab.json` — complete flow tab `Climate`: 140 nodes = 138 flow nodes + tab node + the `clu0066` ui_group (v0.1.0 baseline: 114, byte-verified against the 2026-12-02 export; v0.2.0 genericized; v0.3.0 self-update + OWM consolidation; v0.4.0 updater hardening; v0.5.0 drop-in carry-over + pre-flight/rollback fixes; v0.5.1 catch/reporter + WTW state topic + cache-buster + bootstrap; v0.5.2 Shelly/Domoticz topic sweep; v0.6.0 WTW AUTO state machine (hysteresis, plateau-stop, reason field); v0.6.1 updater hardening (GitHub contents-API download, same-run version gate, 60s http timeouts, persistent update status); v0.6.2 four-repo consistency (fresh-rev rollback, Version widget, Toast naming); v0.6.3 editor-canvas layout (updater band below the original flow, left to right); v0.6.4 labeled "Climate update" group on the Zonneschermen page (blank buttons fixed) — see [CHANGELOG.md](CHANGELOG.md)).
 - `version.json` — tab version (semver); bumped on every change, recorded in [CHANGELOG.md](CHANGELOG.md). Same protocol as HeishamonNR-update-tab.
-- `test/harness.js` — structural test harness; run `node test/harness.js` (currently 251/251 pass, incl. updater fixtures).
+- `test/harness.js` — structural test harness; run `node test/harness.js` (currently 357/357 pass, incl. updater fixtures).
 
 ## Contents (what the tab does)
 

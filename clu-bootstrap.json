@@ -7,7 +7,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.3",
+        "v": "0.6.4",
         "vt": "str"
       }
     ],
@@ -48,7 +48,7 @@
     "type": "ui_button",
     "z": "4158a6db1a01f479",
     "name": "Check for updates",
-    "group": "a2e65bc36447190d",
+    "group": "clu0066",
     "format": "{{msg.payload}}",
     "payload": "check",
     "payloadType": "str",
@@ -59,7 +59,12 @@
       [
         "clu0010"
       ]
-    ]
+    ],
+    "label": "Check for updates",
+    "tooltip": "Fetches this repo's pinned version.json via the GitHub API and shows the result in the [Update status] field. Nothing changes; [Update from GitHub] applies the update when one is available.",
+    "order": 3,
+    "width": 6,
+    "height": 1
   },
   {
     "id": "clu0010",
@@ -121,19 +126,23 @@
     "type": "ui_text",
     "z": "4158a6db1a01f479",
     "name": "Update status",
-    "group": "cdd6bc3a70d5012e",
+    "group": "clu0066",
     "format": "{{msg.payload}}",
-    "layout": "row",
+    "layout": "col-left",
     "x": 5180,
     "y": 2480,
-    "wires": []
+    "wires": [],
+    "label": "Update status",
+    "order": 2,
+    "width": 6,
+    "height": 2
   },
   {
     "id": "clu0030",
     "type": "ui_button",
     "z": "4158a6db1a01f479",
     "name": "Update from GitHub",
-    "group": "a2e65bc36447190d",
+    "group": "clu0066",
     "format": "{{msg.payload}}",
     "payload": "update",
     "payloadType": "str",
@@ -144,7 +153,12 @@
       [
         "clu0010"
       ]
-    ]
+    ],
+    "label": "Update from GitHub",
+    "tooltip": "Downloads the pinned climate-tab.json from this repo via the GitHub API and deploys it via the local Node-RED Admin API, replacing only this tab's nodes (id-stable merge).",
+    "order": 4,
+    "width": 6,
+    "height": 1
   },
   {
     "id": "clu0040",
@@ -386,7 +400,7 @@
     "type": "ui_button",
     "z": "4158a6db1a01f479",
     "name": "Rollback last update",
-    "group": "a2e65bc36447190d",
+    "group": "clu0066",
     "format": "{{msg.payload}}",
     "payload": "rollback",
     "payloadType": "str",
@@ -397,7 +411,12 @@
       [
         "clu0061"
       ]
-    ]
+    ],
+    "label": "Rollback last update",
+    "tooltip": "Re-deploys the pre-update snapshot kept in memory context by the last [Update from GitHub]. Nothing changes if no update ran since the last Node-RED restart.",
+    "order": 5,
+    "width": 6,
+    "height": 1
   },
   {
     "id": "clu0061",
@@ -462,15 +481,24 @@
     "type": "ui_text",
     "z": "4158a6db1a01f479",
     "name": "Version",
-    "group": "cdd6bc3a70d5012e",
+    "group": "clu0066",
     "order": 1,
-    "width": 0,
-    "height": 0,
+    "width": 6,
+    "height": 2,
     "format": "{{msg.payload}}",
-    "layout": "row",
+    "layout": "col-left",
     "x": 5180,
     "y": 2560,
-    "wires": []
+    "wires": [],
+    "label": "Version"
+  },
+  {
+    "id": "clu0066",
+    "type": "ui_group",
+    "name": "Climate update",
+    "tab": "21daaeaaf5421973",
+    "order": 6,
+    "width": 6
   },
   {
     "id": "clu0064",
