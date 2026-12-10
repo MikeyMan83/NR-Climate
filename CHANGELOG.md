@@ -3,6 +3,21 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-10
+
+### Changed
+- WTW AUTO control (`Sturing ventilatie`, `9a43413efc876ad0`) rebuilt from a stateless threshold (delta > setpoint AND badkamer > 60) into a state machine, after a live 7h40 night run (9-10 Dec) spent mostly on a ~62% plateau decaying < 0.3%/hr:
+  - ON: badkamer >= 65 starts immediately (delta gate bypassed: fresh shower peak), or 60 < badkamer < 65 with the existing delta gate. The delta gate now only gates STARTING a run; an ongoing run ends on <= 55 or a plateau, not on a mid-run delta dip.
+  - OFF: badkamer <= 55 (hysteresis, stops the hourly on/off bouncing around 60), or a plateau stop: decay < 0.3%/hr over the last 45 min while the run is >= 45 min old, followed by a 45 min AUTO pause.
+  - A new >= 65 peak breaks the pause. MANUAL override keeps priority; the Hoog-relais logic and all six output contracts are unchanged.
+  - AUTO state lives in the global FILE store (`Climate.Ventilation.Auto`: aan/sinds/log[]/pauseTot) so it survives deploy restarts (memory context resets by design). No nodes added/removed: exactly two `func` fields changed.
+  - `Status JSON` (`ha_vent_status_fn`) publishes an additive `reden` field (drempel/piek/drogen/doel/plateau/pauze/rust/handmatig) next to modus/hand/aan; the HA discovery config is unchanged.
+- `clu0002` boot marker 0.5.2 -> 0.6.0 (`clu-bootstrap.json` mirrored; placeholder count unchanged at 21, so the first-update toast stays "21 local value(s) kept").
+
+### Verified
+- test/harness.js: +21 checks (230 -> 251): behaviour simulation of the real Sturing func against a file-store mock (cold start, hysteresis, doel, plateau stop with exactly 45 min pause, pause blocks restart, peak breaks pause, delta gate, MANUAL priority, payload shape) and Status JSON reden parsing incl. backward compatibility without the Reden field.
+- test/climate-migration-sim.js unchanged: 22/22 against the modified tab (carried = 21 placeholders, unfilled = 0, rollback snapshot intact).
+
 ## [0.5.2] - 2026-12-03
 
 ### Changed

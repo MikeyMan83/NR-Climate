@@ -16,6 +16,10 @@
  * both live values must carry over byte-identically until the real hostname is
  * verified on the device), and that carry-over against a pre-sweep instance
  * (v0.5.1 literals) returns exactly those literals.
+ * v0.6.0: also asserts the WTW AUTO state machine (Sturing ventilatie): hysteresis
+ * (aan 60/uit 55), direct piek >= 65 bypassing the delta gate, plateau-stop
+ * (daaltempo < 0.3%/uur over 45 min) with a 45-min pauze, MANUAL priority, and
+ * the additive Status JSON reden field (backward compatible).
  */
 const fs = require('fs');
 const path = require('path');
@@ -188,6 +192,100 @@ if (wtwN) {
   check(wtwN.topic === 'zwave/${ZW_NODE_UTILITY}/${ZW_DEVICE_WTW}/1/targetValue',
     `WTW state topic "${wtwN.topic}" must be placeholderized (carry-over protected)`);
 }
+
+// --- WTW AUTO state machine (v0.6.0): hysteresis, plateau-stop, reason field ---
+const sturingN = byId.get('9a43413efc876ad0');
+check(!!sturingN && sturingN.type === 'function', '9a43413efc876ad0 (Sturing ventilatie) missing');
+check(sturingN && sturingN.outputs === 6, 'Sturing ventilatie must keep its six output contracts');
+check(sturingN && sturingN.func.indexOf('Climate.Ventilation.Auto') !== -1 &&
+      sturingN.func.indexOf('pauseTot') !== -1 &&
+      sturingN.func.indexOf('TH_DIRECT') !== -1,
+  'Sturing must keep the v0.6.0 AUTO state in the file store with pause + direct threshold');
+
+(function sturingSim() {
+  const node = byId.get('9a43413efc876ad0');
+  if (!node) return;
+  let fn;
+  try { fn = new Function('global', 'msg', node.func + '\n'); }
+  catch (e) { check(false, 'Sturing does not parse: ' + e.message); return; }
+  const store = {};
+  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
+  store['Climate.Humidity.Delta'] = 5;
+  store['Climate.Livingroom.Humidity'] = 54;
+  const realNow = Date.now;
+  let t = 0;
+  Date.now = () => t;
+  const MIN = 60 * 1000;
+  const run = (bad, opts) => {
+    store['Climate.Bathroom.Humidity'] = bad;
+    if (opts) for (const k of Object.keys(opts)) store[k] = opts[k];
+    const out = fn(g, {});
+    const red = /Reden: (\w+)/.exec(String(out[0].payload));
+    return { vent: out[1].payload, reden: red ? red[1] : null, payload: String(out[0].payload) };
+  };
+  try {
+    t = 0;
+    let r = run(62);
+    check(r.vent === true && r.reden === 'drempel', 'S1 cold start must switch on (drempel)');
+    t = 10 * MIN; r = run(57);
+    check(r.vent === true && r.reden === 'drogen', 'S2 hysteresis keeps a run on at 57%');
+    t = 20 * MIN; r = run(54);
+    check(r.vent === false && r.reden === 'doel', 'S3 below 55% must switch off (doel)');
+    t = 22 * MIN; r = run(57);
+    check(r.vent === false && r.reden === 'rust', 'S3b hysteresis must block a restart between 55 and 60');
+    t = 25 * MIN; r = run(66, { 'Climate.Livingroom.Humidity': 66 });
+    check(r.vent === true && r.reden === 'piek', 'S4 a >= 65 peak must switch on without the delta gate');
+    t = 40 * MIN; r = run(62);
+    check(r.vent === true && r.reden === 'drogen', 'S5a the run continues (drogen)');
+    const start = 40;
+    const flat = [62.0, 62.1, 62.0, 61.9, 62.0, 62.1, 61.9, 62.0];
+    let plateauT = 0;
+    for (let idx = 0; idx < flat.length && !plateauT; idx++) {
+      t = (start + (idx + 1) * 10) * MIN;
+      r = run(flat[idx]);
+      if (r.vent === false && r.reden === 'plateau') plateauT = t;
+    }
+    check(!!plateauT, 'S5b a flat bathroom must trigger the plateau stop');
+    const st = store['Climate.Ventilation.Auto'];
+    check(st && st.pauseTot === plateauT + 45 * MIN, 'S5c the plateau pause must be exactly 45 min');
+    t = plateauT + 10 * MIN; r = run(62);
+    check(r.vent === false && r.reden === 'pauze', 'S6 the pause must block a restart');
+    t = plateauT + 15 * MIN; r = run(66);
+    check(r.vent === true && r.reden === 'piek', 'S7 a new peak must break the pause');
+    check(store['Climate.Ventilation.Auto'].pauseTot === 0, 'S7b the peak must clear the pause');
+    r = run(60, { 'Climate.Ventilation.ManualOverride': true, 'Climate.Ventilation.ManualState': false });
+    check(r.vent === false && r.reden === 'handmatig', 'S8 MANUAL must override AUTO');
+    delete store['Climate.Ventilation.ManualOverride'];
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    t = (start + 90) * MIN;
+    r = run(62, { 'Climate.Livingroom.Humidity': 61 });
+    check(r.vent === false && r.reden === 'rust', 'S9 the delta gate must keep the WTW off');
+    r = run(62);
+    check(r.payload.indexOf('Mode: AUTO') !== -1 && r.payload.indexOf('Reden: ') !== -1,
+      'Sturing payload must report Mode and Reden');
+  } finally { Date.now = realNow; }
+})();
+
+// --- Status JSON (v0.6.0): reden field, backward compatible ---
+(function statusSim() {
+  const node = byId.get('ha_vent_status_fn');
+  check(!!node && node.type === 'function', 'ha_vent_status_fn missing');
+  if (!node) return;
+  let fn;
+  try { fn = new Function('global', 'msg', node.func + '\n'); }
+  catch (e) { check(false, 'Status JSON does not parse: ' + e.message); return; }
+  const mk = (vals) => ({ get: (k) => vals[k], set: () => {} });
+  const j = JSON.parse(fn(mk({}), { payload: 'Mode: AUTO | Bad: 62 | Woon: 54 | Delta: 8.0 | Vent: true | Hoog: false | Reden: piek' }).payload);
+  check(j.modus === 'AUTO' && j.aan === true && j.reden === 'piek',
+    'Status JSON must publish the reden field');
+  const j0 = JSON.parse(fn(mk({}), { payload: 'Mode: AUTO | Bad: 58 | Woon: 54 | Delta: 4.0 | Vent: false | Hoog: false' }).payload);
+  check(j0.modus === 'AUTO' && j0.aan === false && j0.reden === '',
+    'Status JSON must stay backward compatible without Reden');
+  const jh = JSON.parse(fn(mk({ 'Climate.Ventilation.ManualOverride': true, 'Climate.Ventilation.ManualState': true }),
+    { payload: 'Mode: MANUAL | Bad: 62 | Woon: 54 | Delta: 8.0 | Vent: true | Hoog: true | Reden: handmatig' }).payload);
+  check(jh.modus === 'OVERRIDE' && jh.hand === true && jh.aan === true && jh.reden === 'handmatig',
+    'Status JSON must keep the OVERRIDE path');
+})();
 
 // --- Shelly + Domoticz topic sweep (v0.5.2) ---
 const SWEEP = {
