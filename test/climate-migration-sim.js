@@ -3,8 +3,9 @@
  * - local flows = old flow (repo tab minus clu nodes, every placeholder filled
  *   with a stand-in REAL_ value) + the 24 bootstrap nodes imported from
  *   clu-bootstrap.json (nothing removed, nothing else touched)
- * - press [Update from GitHub] -> the REAL distributed brain (clu0040 ->
- *   clu0042 -> clu0046 -> clu0052 -> clu0048) runs all phases
+ * - press [Update from GitHub] -> the REAL distributed brain (clu0030 ->
+ *   clu0010 -> clu0012 version gate -> clu0040 -> clu0042 envelope decode
+ *   + gate -> clu0046 -> clu0052 -> clu0048) runs all phases
  * - asserts: carry-over fills all placeholder fields, the merged deploy keeps
  *   the instance values (incl. the WTW state topic), the toast reports what
  *   the real toast will report, the catch path toasts instead of stalling,
@@ -57,8 +58,8 @@ const flowStore = {};
 const flowMock = { get: (k) => flowStore[k], set: (k, v) => { flowStore[k] = v; } };
 const envMock = { get: () => undefined };
 const run = (id, msg) => {
-  const fn = new Function('flow', 'env', 'msg', byId[id].func + '\n');
-  return fn(flowMock, envMock, msg);
+  const fn = new Function('flow', 'env', 'msg', 'Buffer', byId[id].func + '\n');
+  return fn(flowMock, envMock, msg, Buffer);
 };
 
 // 1. boot inject (clu0002 fires at startup with the local version)
@@ -66,16 +67,26 @@ flowMock.set('CLU_localVersion', repoVersion);
 let r = run('clu0013', { payload: repoVersion });
 check(flowStore.CLU_repo === 'MikeyMan83/NR-Climate', 'boot: CLU_repo set');
 check(flowStore.CLU_adminBase === 'http://127.0.0.1:1880', 'boot: loopback admin base default');
+check(String(r.payload).includes(repoVersion), 'boot status must show the installed version (v0.6.1 boot restore)');
 
-// 2. press [Update from GitHub]
-r = run('clu0040', { payload: 'update' });
-check(r && r.url.includes('raw.githubusercontent.com/MikeyMan83/NR-Climate/main/climate-tab.json?t='),
-  'update prep must cache-bust the pinned raw URL');
+// 2. press [Update from GitHub]: v0.6.1 routes the update through the version check first
+r = run('clu0010', { topic: 'update' });
+check(r && r.url.includes('api.github.com/repos/MikeyMan83/NR-Climate/contents/version.json'),
+  'update press must fetch version.json via the GitHub API first');
+r = run('clu0012', { topic: 'update', statusCode: 200,
+  payload: { content: Buffer.from(JSON.stringify({ version: repoVersion })).toString('base64'), encoding: 'base64' } });
+check(Array.isArray(r) && r[1] && r[1].expected === repoVersion,
+  'the version gate must forward the expected version to the download');
+r = run('clu0040', r[1]);
+check(r && r.url.includes('api.github.com/repos/MikeyMan83/NR-Climate/contents/climate-tab.json') && r.expected === repoVersion,
+  'download prep must use the GitHub contents API (base64 envelope, no per-PoP CDN edge)');
 
-// 3. tab downloaded (CDN fresh thanks to the buster); clu0041 returns text (ret: txt)
-r = run('clu0042', { statusCode: 200, payload: JSON.stringify(tab) });
+// 3. tab downloaded as a base64 envelope (clu0041 ret: obj); clu0042 decodes + gates
+r = run('clu0042', { statusCode: 200,
+  payload: { content: Buffer.from(JSON.stringify(tab)).toString('base64'), encoding: 'base64' },
+  expected: repoVersion });
 check(Array.isArray(r) && r[1] && r[1].url.endsWith('/flows'),
-  'validation should proceed to GET /flows (no adminAuth configured)');
+  'validation must decode the envelope, pass the version gate and proceed to GET /flows (no adminAuth configured)');
 
 // 4. GET /flows returns the live instance flows
 r = run('clu0046', { statusCode: 200, payload: JSON.parse(JSON.stringify(instance)) });
@@ -122,13 +133,16 @@ check(r && r[0] && String(r[0].payload).includes(stats.carried + ' local value(s
   'success toast must report the carried count');
 
 // 7. catch path: an http failure toasts instead of stalling silently (v0.5.1)
-r = run('clu0063', { error: { message: 'connect ETIMEDOUT', source: { id: 'clu0041', name: 'raw climate-tab.json' } } });
-check(r && String(r.payload).includes('Updater HTTP error') && String(r.payload).includes('raw climate-tab.json'),
+r = run('clu0063', { error: { message: 'connect ETIMEDOUT', source: { id: 'clu0041', name: 'GitHub API: climate-tab.json' } } });
+check(r && String(r.payload).includes('Updater HTTP error') && String(r.payload).includes('GitHub API: climate-tab.json'),
   'catch reporter must toast the failed node');
+r = run('clu0063', { error: { message: 'connect ECONNRESET', source: { id: 'clu0047', name: 'POST /flows (deploy)' } } });
+check(r && String(r.payload).includes('connection dropped') && !String(r.payload).includes('Nothing was deployed'),
+  'a dropped deploy POST must be reported as probably-success (flows restart kills the response)');
 
 // 8. rollback re-deploys the pre-update state
 r = run('clu0061', {});
-let rolled = null; try { rolled = JSON.parse(r[0].payload); } catch (e) {}
+let rolled = null; try { rolled = JSON.parse(r[1].payload); } catch (e) {}
 check(rolled && JSON.stringify(rolled.flows) === JSON.stringify(instance),
   'rollback body must be byte-identical to the pre-update instance flows');
 

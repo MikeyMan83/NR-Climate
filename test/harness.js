@@ -20,6 +20,11 @@
  * (aan 60/uit 55), direct piek >= 65 bypassing the delta gate, plateau-stop
  * (daaltempo < 0.3%/uur over 45 min) with a 45-min pauze, MANUAL priority, and
  * the additive Status JSON reden field (backward compatible).
+ * v0.6.1: also asserts the updater hardening: GitHub contents-API download
+ * (base64 envelope decoded in clu0042) with a same-run version.json integrity
+ * gate, 60s timeouts on the six updater http nodes, the update path routed
+ * through the version check (clu0030 -> clu0010), persistent update status
+ * (file store + boot restore in clu0013), and the deploy-drop catch message.
  */
 const fs = require('fs');
 const path = require('path');
@@ -164,12 +169,14 @@ if (catchN) {
 const repN = byId.get('clu0063');
 check(!!repN && repN.type === 'function', 'clu0063 reporter missing or wrong type');
 if (repN) {
-  check(JSON.stringify(repN.wires || []) === JSON.stringify([['clu0049']]), 'clu0063 not wired to the toast');
+  check(JSON.stringify(repN.wires || []) === JSON.stringify([['clu0049','clu0020']]), 'clu0063 not wired to toast + status');
   let repFn;
-  try { repFn = new Function('msg', repN.func + '\n'); }
+  const rfFlow = {};
+  const rfMock = { get: (k) => rfFlow[k], set: (k, v) => { rfFlow[k] = v; } };
+  try { repFn = new Function('flow', 'msg', repN.func + '\n'); }
   catch (e) { check(false, 'clu0063 does not parse: ' + e.message); }
   if (repFn) {
-    const out = repFn({ error: { message: 'connect ECONNREFUSED', source: { id: 'clu0045', name: 'GET /flows (admin API)' } } });
+    const out = repFn(rfMock, { error: { message: 'connect ECONNREFUSED', source: { id: 'clu0045', name: 'GET /flows (admin API)' } } });
     check(String(out.payload).indexOf('Updater HTTP error') !== -1 &&
           String(out.payload).indexOf('GET /flows (admin API)') !== -1 &&
           String(out.payload).indexOf('Nothing was deployed') !== -1,
@@ -177,13 +184,96 @@ if (repN) {
   }
 }
 
-// --- updater: cache-buster on the pinned download URL (v0.5.1) ---
+// --- updater: GitHub contents-API download instead of the raw CDN (v0.6.1) ---
 const dlN = byId.get('clu0040');
 check(!!dlN, 'clu0040 download prep missing');
 if (dlN) {
-  check(dlN.func.includes('?t=') && dlN.func.includes('Math.floor(Date.now()/1000)'),
-    'clu0040 must cache-bust the raw GitHub URL');
+  check(dlN.func.includes('api.github.com') && dlN.func.includes('/contents/climate-tab.json'),
+    'clu0040 must fetch the tab via the GitHub contents API (single origin, no per-PoP CDN edge)');
+  check(!dlN.func.includes('raw.githubusercontent.com'),
+    'clu0040 must not use the raw CDN URL any more');
 }
+
+// --- updater: v0.6.1 hardening (version gate, timeouts, persistent status) ---
+(function updaterV061() {
+  const mem = {}, file = {};
+  const flowMock = { get: (k, s) => (s === 'file' ? file[k] : mem[k]), set: (k, v, s) => { (s === 'file' ? file : mem)[k] = v; } };
+  const envMock = { get: () => undefined };
+  const runC = (id, m) => {
+    const n = byId.get(id);
+    if (!n) { check(false, id + ' missing'); return null; }
+    let fn;
+    try { fn = new Function('flow', 'env', 'msg', 'Buffer', n.func + '\n'); }
+    catch (e) { check(false, id + ' does not parse: ' + e.message); return null; }
+    return fn(flowMock, envMock, m, Buffer);
+  };
+
+  for (const id of ['clu0011', 'clu0041', 'clu0043', 'clu0045', 'clu0047', 'clu0051']) {
+    const n = byId.get(id);
+    check(!!n && Number(n.timeout) === 60, id + ' must carry a 60s timeout (v0.6.1)');
+  }
+  const dl41 = byId.get('clu0041');
+  check(!!dl41 && dl41.ret === 'obj', 'clu0041 must return the GitHub API envelope as an object (decode happens in clu0042)');
+
+  const W = (id, out) => JSON.stringify(((byId.get(id) || {}).wires || [])[out]);
+  check(W('clu0030', 0) === JSON.stringify(['clu0010']), 'clu0030 must route the update through clu0010 (same-run version gate)');
+  check(W('clu0012', 0) === JSON.stringify(['clu0020']) && W('clu0012', 1) === JSON.stringify(['clu0040']), 'clu0012 out2 must feed clu0040 only on the update path');
+  check(W('clu0013', 0) === JSON.stringify(['clu0020']), 'clu0013 boot status must reach the status line');
+  check(W('clu0042', 2) === JSON.stringify(['clu0049', 'clu0020']), 'clu0042 errors must reach toast + status');
+  check(W('clu0044', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0044 login failure must reach toast + status');
+  check(W('clu0046', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0046 errors must reach toast + status');
+  check(W('clu0048', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0048', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0048 outcomes must reach toast + status');
+  check(W('clu0052', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0052 refusals must reach toast + status');
+  const r61 = byId.get('clu0061');
+  check(!!r61 && r61.outputs === 2 && W('clu0061', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0061', 1) === JSON.stringify(['clu0047']), 'clu0061 must be 2-output: errors to toast+status, deploy prep to clu0047');
+  check(W('clu0063', 0) === JSON.stringify(['clu0049', 'clu0020']), 'clu0063 must reach toast + status');
+
+  const verEnv = { content: Buffer.from(JSON.stringify({ version: repoVersion })).toString('base64'), encoding: 'base64' };
+  mem.CLU_localVersion = '0.0.1';
+  let r = runC('clu0012', { topic: 'update', statusCode: 200, payload: verEnv });
+  check(Array.isArray(r) && r[1] && r[1].expected === repoVersion && mem.CLU_expectedVersion === repoVersion,
+    'clu0012 on an update press must store and forward the expected version');
+  r = runC('clu0012', { topic: 'check', statusCode: 200, payload: verEnv });
+  check(Array.isArray(r) && !r[1], 'clu0012 on a check press must not trigger a download');
+
+  const tabEnv = { content: Buffer.from(JSON.stringify(nodes)).toString('base64'), encoding: 'base64' };
+  r = runC('clu0042', { statusCode: 200, payload: tabEnv, expected: repoVersion });
+  check(Array.isArray(r) && r[1] && String(r[1].url).endsWith('/flows'),
+    'clu0042 must decode the API envelope and proceed to GET /flows on a version match');
+  r = runC('clu0042', { statusCode: 200, payload: tabEnv, expected: '9.9.9' });
+  check(Array.isArray(r) && r[2] && String(r[2].payload).indexOf('Version skew') !== -1,
+    'clu0042 must refuse a tab whose clu0002 marker does not match the same-run version.json');
+  r = runC('clu0042', { statusCode: 200, payload: { content: 'eHl6', encoding: 'base64' }, expected: repoVersion });
+  check(Array.isArray(r) && r[2] && String(r[2].payload).indexOf('not valid JSON') !== -1,
+    'clu0042 must refuse a corrupt envelope');
+  r = runC('clu0042', { statusCode: 200, payload: 'plain text' });
+  check(Array.isArray(r) && r[2] && String(r[2].payload).indexOf('envelope') !== -1,
+    'clu0042 must refuse a non-envelope payload');
+
+  runC('clu0048', { statusCode: 200, _stats: { added: 24, updated: 113, carried: 21 } });
+  check(!!file.CLU_lastUpdate && String(file.CLU_lastUpdate.text).indexOf('21 local value(s) kept') !== -1,
+    'clu0048 must persist the success outcome to the file store');
+  runC('clu0048', { statusCode: 409 });
+  check(!!file.CLU_lastUpdate && String(file.CLU_lastUpdate.text).indexOf('Deploy failed') !== -1,
+    'clu0048 must persist a failed deploy to the file store');
+  runC('clu0063', { error: { message: 'connect ECONNRESET', source: { id: 'clu0047', name: 'POST /flows (deploy)' } } });
+  check(!!file.CLU_lastUpdate && String(file.CLU_lastUpdate.text).indexOf('connection dropped') !== -1 &&
+    String(file.CLU_lastUpdate.text).indexOf('Nothing was deployed') === -1,
+    'clu0063 must treat a dropped deploy POST as probably-success');
+  runC('clu0063', { error: { message: 'connect ETIMEDOUT', source: { id: 'clu0041', name: 'GitHub API: climate-tab.json' } } });
+  check(!!file.CLU_lastUpdate && String(file.CLU_lastUpdate.text).indexOf('Nothing was deployed') !== -1,
+    'clu0063 must keep the nothing-deployed message for non-deploy failures');
+
+  mem.CLU_localVersion = repoVersion;
+  file.CLU_lastUpdate = { t: '2026-12-10T12:00:00.000Z', text: 'Update deployed: 24 added, 113 updated, 21 local value(s) kept.' };
+  r = runC('clu0013', { payload: repoVersion });
+  check(!!r && String(r.payload).indexOf(repoVersion) !== -1 && String(r.payload).indexOf('local value(s) kept') !== -1,
+    'clu0013 boot must restore version + last outcome into the status line');
+  delete file.CLU_lastUpdate;
+  r = runC('clu0013', { payload: repoVersion });
+  check(!!r && String(r.payload).indexOf(repoVersion) !== -1,
+    'clu0013 boot without a stored outcome must still show the version');
+})();
 
 // --- WTW state topic placeholderized (v0.5.1) ---
 const wtwN = byId.get('a51fd090f7fd4828');
@@ -537,10 +627,12 @@ if (coApi) {
   let fn;
   try { fn = new Function('flow', 'env', 'msg', clu48.func + '\n'); }
   catch (e) { check(false, 'clu0048 does not parse: ' + e.message); return; }
-  const out = fn(null, null, { statusCode: 200, _stats: { added: 18, updated: 111, carried: 6 } });
+  const rsFlow = {};
+  const rsMock = { get: (k) => rsFlow[k], set: (k, v) => { rsFlow[k] = v; } };
+  const out = fn(rsMock, null, { statusCode: 200, _stats: { added: 18, updated: 111, carried: 6 } });
   check(String(out[0].payload).indexOf('6 local value(s) kept') !== -1,
     'result sim: success message must mention carried values');
-  const out2 = fn(null, null, { statusCode: 200, _stats: { added: 1, updated: 0, carried: 0,
+  const out2 = fn(rsMock, null, { statusCode: 200, _stats: { added: 1, updated: 0, carried: 0,
     unfilled: [{ id: 'x', name: 'New node', fields: ['url'] }] } });
   check(String(out2[0].payload).indexOf('UNFILLED') !== -1 && String(out2[0].payload).indexOf('New node') !== -1,
     'result sim: unfilled placeholders must be reported');

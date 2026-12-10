@@ -3,6 +3,22 @@
 All notable changes to the `Climate` tab are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the tab version in `version.json` follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-10
+
+### Changed
+- Updater hardening - backports the live-proven lessons from the NR-Somfy 0.7.x migration on the same Node-RED 5.0.1 instance:
+  - Tab download moved from the pinned raw CDN URL (per-PoP edge that can serve a stale copy for minutes after a push) to the GitHub contents API: single origin, returned as a base64 envelope decoded in `clu0042` (`clu0040` preps the API URL, `clu0041` now returns `obj`).
+  - Same-run version integrity gate: [Update from GitHub] now fetches `version.json` first (`clu0030` -> `clu0010`), `clu0012` stores the expected version (new second output) and `clu0042` refuses the deploy if the downloaded tab's own `clu0002` marker does not match it. A stale cached file can never deploy silently.
+  - 60s timeouts on the six updater http nodes, so a dead call surfaces via the catch node instead of stalling the phase machine.
+  - Persistent update status: every final outcome (deploy success/409, rollback, validation/palette/login refusals, http errors) also reaches the **Update status** text and is persisted to the file store; the boot path (`clu0013`) restores version + last outcome after a deploy restart (memory context resets by design, the file store survives).
+  - A dropped connection on the deploy POST is reported as probably-success (the flows restart kills the HTTP response, observed live on the Somfy updater) instead of claiming nothing was deployed.
+  - Rollback prep (`clu0061`) is two-output: the no-snapshot error now goes to toast + status instead of flowing into the deploy http node (which produced a misleading "no url" http error).
+- `clu0002` boot marker 0.6.0 -> 0.6.1 (`clu-bootstrap.json` mirrored; placeholder count unchanged at 21, so the first-update toast still reports "21 local value(s) kept").
+
+### Verified
+- test/harness.js: 251 -> 292 checks: contents-API download, 60s timeouts, update-path wiring through the version check, the real `clu0012` gating (update continues, check does not), the real `clu0042` against base64-envelope fixtures (decode, version-skew refusal, corrupt/non-envelope refusal), outcome persistence to the file store (`clu0048`, `clu0063`), the deploy-drop catch message, and the boot restore.
+- test/climate-migration-sim.js: 22 -> 26 checks; the simulated press now runs the real version-gate chain and the envelope decode.
+
 ## [0.6.0] - 2026-12-10
 
 ### Changed
