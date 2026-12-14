@@ -1,3 +1,8 @@
+## Fix + Docs: bootstrap re-mirror, README sync (no version bump, 14 Dec 2026)
+
+- `clu-bootstrap.json` re-mirrored: its `clu0002` version payload had stayed at 0.6.11 through the v0.6.12-v0.6.15 fm-kit rounds (0.6.12 deliberately did not re-mirror because the updater cluster was unchanged, and the 0.6.16 pure revert forgot), so the harness's bootstrap-exact-subset assert failed on main (406 pass / 1 fail). Now 0.6.16, byte-identical to the tab node again: harness 407/407.
+- README: node count 139 -> 140 (137 flow/editor + tab + two ui_groups), the v0.6.10-v0.6.16 history added to the file list, and the Test section states the current 407/407. No flow change: `climate-tab.json` and `version.json` are untouched.
+
 ## [0.6.16] - 2026-12-10
 
 ### Changed
