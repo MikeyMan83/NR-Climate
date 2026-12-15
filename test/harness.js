@@ -33,18 +33,13 @@
  * always-reported Daal payload field (also in MANUAL mode), the Daal segments
  * in the compact Ventilatie line and the Status JSON daal field, and the
  * merged Wall Display placeholder (supersedes the v0.5.2 distinct rule).
- * v0.6.10: also asserts the ONE shared [Check for updates] for the whole page
- * (WP update-tab v4.12.6 pattern): clu0001 moves to a full-width "Update
- * check" group (clu0068, order 5.5) above the two update groups and feeds BOTH
- * updaters directly from its single output (somfyupd.brain + clu0010). The
- * two entry contracts are compatible with one message: somfyupd.brain reads
- * msg.payload ('check'), the Climate chain reads msg.topic ('check' != the
- * 'update' that gates the download in clu0012), so no fan-out node is needed.
- * The clu0001 -> somfyupd.brain wire is the ONLY cross-tab wire.
- * v0.6.11: the shared button itself is width 6 (live-found: at width 12 it
- * rendered twice as wide as the update groups below, and explicit widget
- * widths are fixed pixels in DB1 = the v0.7.15 mobile lesson); the clu0068
- * GROUP stays full-width, that is what guarantees the own row above them.
+ * v0.6.10/v0.6.11 (history): the ONE shared [Check for updates] button
+ * (clu0001, full-width clu0068 group) fed both updaters from one output;
+ * its wire to somfyupd.brain was the only cross-tab wire.
+ * v0.6.18: that button + group are RETIRED - NR-FlowManager owns checking
+ * (its [Check all flows] covers every flow, its Climate row button drives
+ * this updater, and since FM v0.5.15 a silent boot check refreshes the
+ * report after every restart): the tab now asserts ZERO cross-tab wires.
  * v0.6.17: also asserts the floor restart gate (live-found 14/15 dec: the winter
  * floor 61.6-62% sits inside the 60-65 + delta band, so every plateau pause ended
  * in a pointless drempel restart, 45/45 flapping all night): the Sturing remembers
@@ -57,11 +52,11 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 140,               // v0.6.10: + clu0068 group (clu0001 moved, no new flow nodes)
-  tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
+  totalNodes: 138,               // v0.6.18: clu0001 + clu0068 retired (v0.6.10 added the group)
+  tabNodes: 136,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
-  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066', 'clu0068'], // owned by SomfyNR; clu0066 = update group (v0.6.4); clu0068 = full-width shared check group (v0.6.10)
+  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = update group (v0.6.4); clu0068 retired (v0.6.18)
   allowedBrokers: ['92e5b2c.00a8b5'],
   allowedServers: [],
   linkOutTargets: [ // link in node ids on the HeishaMoNR [WP Input] tab
@@ -112,7 +107,7 @@ const wireStrays = [];
 for (const n of onTab) {
   for (const w of (n.wires || [])) {
     for (const target of w) {
-      if (!byId.has(target) && !(n.id === 'clu0001' && target === 'somfyupd.brain')) wireStrays.push(`${n.id} -> ${target}`);
+      if (!byId.has(target)) wireStrays.push(`${n.id} -> ${target}`);
     }
   }
 }
@@ -122,8 +117,8 @@ check(wireStrays.length === 0, `wire targets outside tab set: ${wireStrays.join(
 // tab's own "Climate update" group (clu0066, v0.6.4) on the same page ---
 check(nodes.filter(n => n.type === 'ui_tab').length === 0, 'unexpected ui_tab node');
 const grpNodes = nodes.filter(n => n.type === 'ui_group');
-check(grpNodes.length === 2 && grpNodes.map(n => n.id).join(',') === 'clu0066,clu0068',
-  `expected exactly two ui_group nodes: clu0066 + clu0068, found ${grpNodes.map(n => n.id).join(', ') || 'none'}`);
+check(grpNodes.length === 1 && grpNodes.map(n => n.id).join(',') === 'clu0066',
+  `expected exactly one ui_group node: clu0066 (v0.6.18: clu0068 retired), found ${grpNodes.map(n => n.id).join(', ') || 'none'}`);
 const groupRefs = new Set(nodes.map(n => n.group).filter(Boolean));
 for (const gref of groupRefs) {
   check(CFG.allowedGroups.includes(gref), `widget group ${gref} not in the allowed-group list`);
@@ -635,7 +630,7 @@ if (fs.existsSync(bootPath)) {
   }, 0);
   for (const bnode of bootNodes) {
     for (const w of (bnode.wires || [])) for (const tgt of w) {
-      check(bIds.has(tgt) || (bnode.id === 'clu0001' && tgt === 'somfyupd.brain'), `bootstrap wire ${bnode.id} -> ${tgt} leaves the updater set`);
+      check(bIds.has(tgt), `bootstrap wire ${bnode.id} -> ${tgt} leaves the updater set`);
     }
     if (bnode.z) check(bnode.z === CFG.tabId, `bootstrap node ${bnode.id} z != live tab id`);
     if (bnode.group) check(CFG.allowedGroups.includes(bnode.group), `bootstrap node ${bnode.id} group not in the SomfyNR-owned allowlist`);
@@ -845,7 +840,7 @@ if (coApi) {
 (function layoutChecks() {
   const clu = nodes.filter(n => (n.id || '').startsWith('clu') && typeof n.x === 'number');
   const orig = nodes.filter(n => !(n.id || '').startsWith('clu') && n.id !== CFG.tabId && typeof n.x === 'number');
-  check(clu.length === 26, `updater cluster must have 26 nodes, found ${clu.length}`);
+  check(clu.length === 25, `updater cluster must have 25 nodes (v0.6.18: clu0001 retired), found ${clu.length}`);
   const lowBand = clu.filter(n => n.y < 2400).map(n => n.id);
   check(lowBand.length === 0, `updater nodes must sit below the original flow (y >= 2400): ${lowBand.join(', ')}`);
   const intruders = orig.filter(n => n.y >= 2400).map(n => n.id);
@@ -906,50 +901,34 @@ if (coApi) {
   const boot = JSON.parse(fs.readFileSync(bootPath, 'utf8'));
   const bgrp = boot.find(n => n.id === 'clu0066');
   check(!!bgrp && JSON.stringify(bgrp) === JSON.stringify(grp), 'clu-bootstrap.json must carry an exact clu0066 copy');
-  const bgrp2 = boot.find(n => n.id === 'clu0068');
-  const grp2 = byId.get('clu0068');
-  check(!!bgrp2 && JSON.stringify(bgrp2) === JSON.stringify(grp2), 'clu-bootstrap.json must carry an exact clu0068 copy (v0.6.10)');
-  check(boot.length === 28, `bootstrap must now carry 28 nodes (v0.6.10: + clu0068 group, fan-out dropped), found ${boot.length}`);
+  check(!boot.some(n => n.id === 'clu0001' || n.id === 'clu0068'), 'clu-bootstrap.json must no longer carry the retired check button + group (v0.6.18)');
+  check(boot.length === 26, `bootstrap must carry 26 nodes (v0.6.18: clu0001 + clu0068 retired), found ${boot.length}`);
 })();
 
-// --- v0.6.10: ONE shared [Check for updates] for the whole page (WP pattern) ---
-// The Zonwering & Klimaat page showed two check buttons (somfyupd.btn.check +
-// clu0001). v0.6.10 moves the Climate check into a full-width "Update check"
-// group ABOVE the two update groups. The shared button feeds BOTH updaters
-// directly from its single output: somfyupd.brain reads msg.payload ('check'),
-// and the Climate chain runs its check on any press because clu0010 has no
-// dispatch and clu0012 only continues to a download when msg.topic === 'update'
-// (the button sends topic 'check'). No fan-out node is needed, which also keeps
-// the updater cluster at 26 nodes on the untouched 320x80 grid. SomfyNR v0.7.19
-// removes its own check button (its merge drops local-only owned nodes).
-(function v0610() {
-  const grp = byId.get('clu0068');
-  check(!!grp && grp.type === 'ui_group' && grp.name === 'Update check' &&
-        grp.tab === '21daaeaaf5421973' && grp.order === 5.5 && grp.width === 12,
-    'clu0068 ui_group wrong shape (v0.6.10: full-width row between Chart (order 5) and Somfy update (order 6))');
-  const btn = byId.get('clu0001');
-  check(!!btn && btn.group === 'clu0068' && btn.order === 1 && btn.width === 6 && btn.height === 1,
-    'clu0001 must sit in clu0068 at order 1, width 6 (v0.6.11: visually aligned with the update groups below)');
-  check(!!btn && !!grp && grp.width === 12 && btn.width === 6,
-    'v0.6.11 pairing: clu0068 group full-width (own-row guarantee) + clu0001 button width 6 (no fixed-pixel mobile overflow)');
-  check(!!btn && /both/i.test(btn.tooltip || ''),
-    'clu0001 tooltip must say it checks both tabs (v0.6.10)');
-  // the button's fixed message must satisfy BOTH entry contracts in one press
-  check(!!btn && btn.payload === 'check' && btn.payloadType === 'str' && btn.topic === 'check',
-    'clu0001 must send payload "check" (somfyupd.brain dispatch) AND topic "check" (climate check marker, v0.6.10)');
-  check(!!btn && JSON.stringify(btn.wires) === JSON.stringify([['somfyupd.brain', 'clu0010']]),
-    'clu0001 single output must feed both somfyupd.brain and clu0010 (v0.6.10)');
+// --- v0.6.18: the shared [Check for updates] is RETIRED (FM owns checking) ---
+// v0.6.10 introduced the shared full-width check button (clu0001 -> both
+// updaters). NR-FlowManager has covered checking since its own first
+// release ([Check all flows] reads every flow incl. this one, its Climate
+// row button drives this updater), and since FM v0.5.15 a silent boot check
+// even refreshes the report after every restart or ride - so the per-page
+// button + its group are gone, and the tab keeps ZERO cross-tab wires.
+// somfyupd.brain keeps its 'check' dispatch as harmless dead code (the
+// SomfyNR harness protects it).
+(function v0618() {
+  check(!byId.has('clu0001'), 'clu0001 must NOT exist (v0.6.18: FM owns checking)');
+  check(!byId.has('clu0068'), 'the clu0068 "Update check" group must NOT exist (v0.6.18)');
+  check(!byId.has('clu0067'),
+    'the v0.6.10 fan-out node clu0067 must NOT exist (one compatible message makes it redundant)');
   const cross = [];
   for (const n of nodes) for (const w of (n.wires || [])) for (const t of w)
     if (!byId.has(t)) cross.push(n.id + ' -> ' + t);
-  check(JSON.stringify(cross) === JSON.stringify(['clu0001 -> somfyupd.brain']),
-    'exactly one cross-tab wire is allowed: clu0001 -> somfyupd.brain (v0.6.10), found: ' + cross.join(', '));
-  check(!byId.has('clu0067'),
-    'the v0.6.10 fan-out node clu0067 must NOT exist (one compatible message makes it redundant)');
-  // the climate check must NOT continue into the download: clu0012 gates on topic 'update'
+  check(cross.length === 0,
+    'the tab must have ZERO cross-tab wires (v0.6.18: the clu0001 -> somfyupd.brain wire retired with the button), found: ' + cross.join(', '));
+  // the update path stays gated: clu0012 only downloads on topic 'update'
+  // (the FM row button sends {payload:'update', topic:'update'})
   const cmp = byId.get('clu0012');
   check(!!cmp && /topic\s*===?\s*'update'/.test(cmp.func || ''),
-    'clu0012 must keep gating the download on msg.topic === "update" (shared check sends topic "check")');
+    'clu0012 must keep gating the download on msg.topic === "update" (the FM row button sends it)');
 })();
 
 // --- v0.6.5: admin API GETs must request JSON (live-found regression) ---

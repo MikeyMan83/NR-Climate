@@ -7,7 +7,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.17",
+        "v": "0.6.18",
         "vt": "str"
       }
     ],
@@ -42,30 +42,6 @@
         "clu0065"
       ]
     ]
-  },
-  {
-    "id": "clu0001",
-    "type": "ui_button",
-    "z": "4158a6db1a01f479",
-    "name": "Check for updates",
-    "group": "clu0068",
-    "format": "{{msg.payload}}",
-    "payload": "check",
-    "payloadType": "str",
-    "topic": "check",
-    "x": 60,
-    "y": 2400,
-    "wires": [
-      [
-        "somfyupd.brain",
-        "clu0010"
-      ]
-    ],
-    "label": "Check for updates",
-    "tooltip": "Checks BOTH tabs on this page in one press (WP update-tab pattern): fetches each repo's version.json and shows the result in that updater's [Update status] field. Nothing changes; the [Update from GitHub] buttons apply updates when one is available.",
-    "order": 1,
-    "width": 6,
-    "height": 1
   },
   {
     "id": "clu0010",
@@ -500,14 +476,6 @@
     "tab": "21daaeaaf5421973",
     "order": 7,
     "width": 6
-  },
-  {
-    "id": "clu0068",
-    "type": "ui_group",
-    "name": "Update check",
-    "tab": "21daaeaaf5421973",
-    "order": 5.5,
-    "width": 12
   },
   {
     "id": "clu0064",

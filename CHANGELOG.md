@@ -1,3 +1,14 @@
+## [0.6.18] - 2026-12-15
+
+### Changed
+
+- **Gedeelde check-knop geroyeerd: NR-FlowManager bezit het checken.** De v0.6.10-knop [Check for updates] (clu0001, full-width groep clu0068) voedde beide updaters en was de enige cross-tab wire op de tab. Sinds NR-FlowManager bestaat de pagina-eigen knop dubbel en toe: FM's [Check all flows] dekt alle flows, FM's Climate-rij-knop stuurt deze updater aan ({payload:'update', topic:'update'}), en sinds FM v0.5.15 ververst een stille boot-check het rapport ~30 s na elke start/herstart. De knop + groep zijn uit de tab én de bootstrap geschrapt (28 -> 26 bootstrap-knopen; tab 140 -> 138 nodes), de tab heeft nu nul cross-tab wires, en de [Update status]-regel ververst op update-ritten en FM-checks. `somfyupd.brain` houdt zijn `check`-dispatch als dood-ongevaarlijke code (de Somfy-harness beschermt hem).
+- clu0002 boot marker 0.6.17 -> 0.6.18; version.json 0.6.17 -> 0.6.18; clu-bootstrap.json gespiegeld (clu0002 meegebumpd, clu0001 + clu0068 geschrapt).
+
+### Verified
+
+- test/harness.js 416 -> 401 checks: de v0.6.10-sectie is herschreven als v0.6.18-retirement-sectie (clu0001/clu0068 bestaan niet, nul cross-tab wires, clu0067 bestaat nog steeds niet, clu0012 blijft de download op topic 'update' gated, bootstrap 26 knopen zonder knop+groep, updater-cluster 26 -> 25). Migration-sim 35/0 ongewijzigd gedrag (alleen de bootstrap-nodecount in de header-comment meegestuurd).
+
 ## [0.6.17] - 2026-12-15
 
 ### Changed
