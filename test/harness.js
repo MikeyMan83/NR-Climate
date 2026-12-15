@@ -45,6 +45,11 @@
  * rendered twice as wide as the update groups below, and explicit widget
  * widths are fixed pixels in DB1 = the v0.7.15 mobile lesson); the clu0068
  * GROUP stays full-width, that is what guarantees the own row above them.
+ * v0.6.17: also asserts the floor restart gate (live-found 14/15 dec: the winter
+ * floor 61.6-62% sits inside the 60-65 + delta band, so every plateau pause ended
+ * in a pointless drempel restart, 45/45 flapping all night): the Sturing remembers
+ * auto.vloer at the plateau stop and a drempel restart needs new moisture
+ * (badkamer >= vloer + VLOER_MARGE 2.0), backward compatible with vloer-less states.
  */
 const fs = require('fs');
 const path = require('path');
@@ -1012,6 +1017,80 @@ if (coApi) {
     const b = boot.find(n => n.id === id);
     check(!!b && b.func === byId.get(id).func, 'clu-bootstrap.json must carry the exact healed ' + id + ' copy (v0.6.7)');
   }
+})();
+
+
+// --- v0.6.17: floor restart gate (night-flap fix, live-found 14/15 dec) ---
+// After a plateau the bathroom is PROVEN at its floor; in December that floor
+// (61.6-62%) sits inside the 60-65 + delta band, so every 45-min pause ended in
+// a pointless drempel restart (45/45 flapping from 01:07 to 07:07). The Sturing
+// now remembers auto.vloer (bathroom % at the plateau stop); a drempel restart
+// requires new moisture (badkamer >= vloer + VLOER_MARGE) or no known floor yet
+// (backward compatible with v0.6.16 states without the vloer key).
+check(sturingN && sturingN.func.indexOf('var VLOER_MARGE = 2.0;') !== -1,
+  'Sturing must define the VLOER_MARGE floor margin (v0.6.17)');
+check(sturingN && sturingN.func.indexOf('auto.vloer = Number(BadkamerHum);') !== -1,
+  'Sturing must store the proven floor at the plateau stop (v0.6.17)');
+check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE') !== -1,
+  'Sturing must gate drempel restarts on new moisture above the floor (v0.6.17)');
+(function sturingSimFloor() {
+  const node = byId.get('9a43413efc876ad0');
+  if (!node) return;
+  let fn;
+  try { fn = new Function('global', 'msg', node.func + '\n'); }
+  catch (e) { check(false, 'Sturing does not parse (floor sim): ' + e.message); return; }
+  const store = {};
+  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
+  store['Climate.Humidity.Delta'] = 5;
+  store['Climate.Livingroom.Humidity'] = 56;
+  const realNow = Date.now;
+  let t = 0;
+  Date.now = () => t;
+  const MIN = 60 * 1000;
+  const run = (bad) => {
+    store['Climate.Bathroom.Humidity'] = bad;
+    const out = fn(g, {});
+    const red = /Reden: (\w+)/.exec(String(out[0].payload));
+    return { vent: out[1].payload, reden: red ? red[1] : null };
+  };
+  try {
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    t = 900 * MIN;
+    const r0 = run(61.6);
+    check(r0.vent === true && r0.reden === 'drempel',
+      'W5a a state without a known floor must still start via drempel (backward compat, vloer 0)');
+    let plateauT = 0;
+    for (let m = 910; m <= 1000 && !plateauT; m += 10) {
+      t = m * MIN;
+      const r = run(61.6);
+      if (r.vent === false && r.reden === 'plateau') plateauT = t;
+    }
+    check(!!plateauT && store['Climate.Ventilation.Auto'].vloer === 61.6,
+      'W5b the plateau at the floor must store auto.vloer = the bathroom %');
+    t = plateauT + 50 * MIN;
+    const r1 = run(61.6);
+    check(r1.vent === false && r1.reden === 'rust',
+      'W5c after a plateau a restart on the same floor must be rust, not drempel (night-flap regression)');
+    let flapped = false;
+    for (let m = 1; m <= 5; m++) {
+      t = plateauT + (50 + 45 * m) * MIN;
+      const r = run(61.6);
+      if (r.vent === true) flapped = true;
+    }
+    check(!flapped, 'W5d repeated runs at the stored floor must never flap again');
+    t = plateauT + 400 * MIN;
+    const r2 = run(64.5);
+    check(r2.vent === true && r2.reden === 'drempel',
+      'W6 new moisture at/above vloer + VLOER_MARGE must restart via drempel');
+    let plateau2 = 0;
+    for (let m = 10; m <= 120 && !plateau2; m += 10) {
+      t = plateauT + (400 + m) * MIN;
+      const r = run(62.0);
+      if (r.vent === false && r.reden === 'plateau') plateau2 = t;
+    }
+    check(!!plateau2 && store['Climate.Ventilation.Auto'].vloer === 62,
+      'W6b the next plateau must refresh auto.vloer to the new floor');
+  } finally { Date.now = realNow; }
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

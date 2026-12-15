@@ -1,3 +1,14 @@
+## [0.6.17] - 2026-12-15
+
+### Changed
+
+- **WTW nachtflappen-fix: na een plateau alleen herstart bij nieuw vocht.** Live-bevinding nacht 14/15 dec: de badkamer zit 's nachts op zijn december-vloer (61,6-62%) met Delta ~7 boven het setpoint 5, dus eindigde elke 45-min plateau-pauze in een zinloze drempel-herstart: exacte 45/45-cyclus van 01:07 tot 07:07 (~3 uur zinloos geventileerd). `Sturing ventilatie` onthoudt nu `auto.vloer` (badkamer% bij de plateau-stop, file store, 0 = nog geen vloer bekend): een drempel-herstart vraagt nieuw vocht (`BadkamerHum >= vloer + VLOER_MARGE`, marge 2,0%). Ventileren moet zin hebben; op de bewezen vloer heeft het die niet. Piek >= 65 breekt de pauze zoals voorheen; doel <= 55, het MIN_DAAL-plateau en de 45-min pauze zijn onaangetast. Backward compatibel met v0.6.16-states zonder `vloer`-key.
+- clu0002 boot marker 0.6.16 -> 0.6.17; version.json 0.6.16 -> 0.6.17; clu-bootstrap.json clu0002 gespiegeld.
+
+### Verified
+
+- test/harness.js 407 -> 416 checks (9 nieuw): VLOER_MARGE-structuur, vloer-opslag bij plateau, geen vloer-herstart (rust i.p.v. drempel), geen flappen bij herhaalde platte runs, herstart bij nieuw vocht (>= vloer + 2,0), vloer-verversing bij het volgende plateau, backward-compat zonder vloer-key. Migration-sim 35/35 ongewijzigd.
+
 ## Fix + Docs: bootstrap re-mirror, README sync (no version bump, 14 Dec 2026)
 
 - `clu-bootstrap.json` re-mirrored: its `clu0002` version payload had stayed at 0.6.11 through the v0.6.12-v0.6.15 fm-kit rounds (0.6.12 deliberately did not re-mirror because the updater cluster was unchanged, and the 0.6.16 pure revert forgot), so the harness's bootstrap-exact-subset assert failed on main (406 pass / 1 fail). Now 0.6.16, byte-identical to the tab node again: harness 407/407.
