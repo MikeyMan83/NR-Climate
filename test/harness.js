@@ -53,7 +53,12 @@
  * adminAuth token-first hop) -> clu0064's _cluBs arm (exact RETIRED list,
  * bsPending marker BEFORE the deploy POST, silent failure paths), the silent
  * bs arms in clu0044/clu0048/clu0063, and the CLU_bsBusy update-press guard
- * in clu0042.
+ * CLU_bsBusy update-press guard in clu0042.
+ * v0.6.21: also asserts the orphan-aware rule for f158f20182dfa7d7 (the
+ * v0.3.0 OWM-consolidation leftover): swept only when nothing in the full
+ * live flows wires into it; a still-fed candidate is KEPT, recorded in the
+ * marker (kept + feeder ids) and reported via toast + node.warn so a next
+ * release can pin the feeder(s).
  */
 const fs = require('fs');
 const path = require('path');
@@ -1165,14 +1170,16 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
   ] };
   r = runB('clu0064', { statusCode: 200, payload: dirty, _cluBs: true });
   let body = null; try { body = JSON.parse(r[0].payload); } catch (e) {}
+  // v0.6.21: the unfed f158f20182dfa7d7 in this fixture is orphaned, so it is
+  // swept along with the widgets (the fed case is covered in the v0621 section)
   check(Array.isArray(r) && r[0] && r[0].method === 'POST' && r[0].headers['Node-RED-Deployment-Type'] === 'full' &&
         r[0]._cluBsPost === true && body && body.rev === 'r9' &&
-        !body.flows.some(n => ['clu0001', 'clu0068', 'clu0020', 'clu0030', 'clu0060'].indexOf(n.id) !== -1) &&
-        body.flows.some(n => n.id === 'f158f20182dfa7d7') && body.flows.length === 2 && !r[1] && !r[2],
-    'v0.6.20: clu0064 sweep must POST the swept flows with the fresh rev and keep the functional node');
-  check(file.CLU_bsPending && Array.isArray(file.CLU_bsPending.names) && file.CLU_bsPending.names.length === 2,
+        !body.flows.some(n => ['clu0001', 'clu0068', 'clu0020', 'clu0030', 'clu0060'].concat(['f158f20182dfa7d7']).indexOf(n.id) !== -1) &&
+        body.flows.length === 1 && !r[1] && !r[2],
+    'v0.6.21: clu0064 sweep must POST the swept flows with the fresh rev; an ORPHANED f158f20182dfa7d7 is swept too');
+  check(file.CLU_bsPending && Array.isArray(file.CLU_bsPending.names) && file.CLU_bsPending.names.length === 3,
     'v0.6.20: clu0064 sweep must record the removed node names in the bsPending marker');
-  check(logs.some(l => l.indexOf('boot cleanup: sweeping 2 dead node(s)') !== -1),
+  check(logs.some(l => l.indexOf('boot cleanup: sweeping 3 dead node(s)') !== -1),
     'v0.6.20: clu0064 sweep must leave a node.log trace');
 
   // clu0064 sweep: clean instance -> fully silent, bsBusy cleared
@@ -1233,6 +1240,70 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
   r = runB('clu0042', { statusCode: 200, payload: tabEnv, expected: repoVersion, topic: 'update' });
   check(Array.isArray(r) && r[1] && String(r[1].url).endsWith('/flows'),
     'v0.6.20: clu0042 must proceed normally once the sweep window is over');
+})();
+
+// --- v0.6.21: orphan-aware sweep for the v0.3.0 OWM leftover ---
+// f158f20182dfa7d7 was removed from the repo in the v0.3.0 OWM consolidation;
+// its replacement chain (5bb48226c0d0aa58 -> 1a48aedc1dea6edb -> link out
+// 0750629ff55b363f -> WP Input buittentemperatuur) is repo-pinned and live,
+// so the live leftover can only be dead weight. But the sweep cannot know the
+// live wiring from the repo - so it decides IN-FLIGHT on the full live flows:
+// sweep when orphaned, KEEP + report the feeder(s) when still wired.
+(function v0621() {
+  const f64 = (byId.get('clu0064') || {}).func || '';
+  check(f64.indexOf("var ORPHANS = ['f158f20182dfa7d7'];") !== -1,
+    'v0.6.21: clu0064 must pin the exact ORPHANS list (f158f20182dfa7d7 only)');
+  const mem = {}, file = {};
+  const logs = [];
+  const nodeMock = { log: (m) => logs.push('log: ' + m), warn: (m) => logs.push('warn: ' + m) };
+  const flowMock = { get: (k, s) => (s === 'file' ? file[k] : mem[k]), set: (k, v, s) => { (s === 'file' ? file : mem)[k] = v; } };
+  const runB = (id, m) => {
+    const n = byId.get(id);
+    if (!n) { check(false, id + ' missing'); return null; }
+    let fn;
+    try { fn = new Function('flow', 'env', 'msg', 'node', 'Buffer', n.func + '\n'); }
+    catch (e) { check(false, id + ' does not parse (v0.6.21): ' + e.message); return null; }
+    return fn(flowMock, { get: () => undefined }, m, nodeMock, Buffer);
+  };
+  mem.CLU_adminBase = 'http://127.0.0.1:1880';
+
+  // fed f158f + one widget: widget swept, f158f KEPT, marker records kept + feeder
+  mem.CLU_bsBusy = true;
+  const fed = { rev: 'r11', flows: [
+    { id: 'old-owm-input', type: 'openweathermap in', name: 'Old OWM', wires: [['f158f20182dfa7d7']] },
+    { id: 'f158f20182dfa7d7', type: 'function', name: 'OWM old', wires: [['0750629ff55b363f']] },
+    { id: 'clu0030', type: 'ui_button', name: 'Update from GitHub' },
+    { id: 'innocent', type: 'debug' },
+  ] };
+  let r = runB('clu0064', { statusCode: 200, payload: fed, _cluBs: true });
+  let body = null; try { body = JSON.parse(r[0].payload); } catch (e) {}
+  check(Array.isArray(r) && r[0] && r[0].method === 'POST' && body && !body.flows.some(n => n.id === 'clu0030') &&
+        body.flows.some(n => n.id === 'f158f20182dfa7d7') && body.flows.length === 3,
+    'v0.6.21: a still-fed f158f20182dfa7d7 must be KEPT in the sweep deploy (widgets still swept)');
+  check(file.CLU_bsPending && Array.isArray(file.CLU_bsPending.kept) && file.CLU_bsPending.kept.length === 1 &&
+        String(file.CLU_bsPending.kept[0]).indexOf('fed by old-owm-input') !== -1,
+    'v0.6.21: the bsPending marker must record the kept candidate with its feeder id');
+  check(logs.some(l => l.indexOf('kept 1 still-wired orphan candidate') !== -1),
+    'v0.6.21: the sweep must node.warn the kept candidate');
+
+  // verdict toast reports the kept candidate (one-time, done-marker)
+  r = runB('clu0070', { payload: 'boot-sweep' });
+  check(Array.isArray(r) && r[0] && String(r[0].payload).indexOf('Kept 1 still-wired node(s)') !== -1 &&
+        file.CLU_bsPending.done === true,
+    'v0.6.21: the verdict toast must report kept still-wired candidates (one-time)');
+
+  // fed f158f ONLY: no deploy, one direct toast, no marker, bsBusy cleared
+  delete file.CLU_bsPending;
+  mem.CLU_bsBusy = true;
+  const fedOnly = { rev: 'r12', flows: [
+    { id: 'old-owm-input', type: 'openweathermap in', name: 'Old OWM', wires: [['f158f20182dfa7d7']] },
+    { id: 'f158f20182dfa7d7', type: 'function', name: 'OWM old' },
+  ] };
+  r = runB('clu0064', { statusCode: 200, payload: fedOnly, _cluBs: true });
+  check(Array.isArray(r) && !r[0] && r[2] &&
+        String(r[2].payload).indexOf('nothing to remove; kept 1 still-wired node(s) (f158f20182dfa7d7)') !== -1 &&
+        !file.CLU_bsPending && mem.CLU_bsBusy !== true,
+    'v0.6.21: kept-only must NOT deploy - one direct toast (no marker), bsBusy cleared');
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

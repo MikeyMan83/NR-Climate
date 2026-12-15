@@ -1,3 +1,16 @@
+## [0.6.21] - 2026-12-15
+
+### Changed
+
+- **Orphan-aware boot sweep: ook de functionele v0.3.0-OWM-leftover f158f20182dfa7d7 verdwijnt nu vanzelf — mits echt verweesd.** Uitbreiding op de v0.6.20 boot-sweep: naast de vijf ungepinnde RETIRED-widget-ids voegt clu0064 een aparte ORPHANS-lijst ['f158f20182dfa7d7'] toe. Voor elke orphan wordt eerst de volledige live flows-array gescand op feeders (elke node waarvan de wires naar de orphan lopen); pas als niets er meer in draait wordt hij meegenomen in de sweep-redeploy. Wordt hij nog gevoed, dan blijft hij onaangetast in de deploy-set, komt hij in de kept-lijst van de marker met de feeder-id erbij, en rapporteert clu0070 het verdict-toast met "Kept N still-wired node(s) - see the Node-RED log." (node.warn spoort de feeders). Zo kon de live f158f-vraag van 15 dec worden dichtgezet zonder de WP Input-buittentemperatuur-feed te riskeren: draait er per ongeluk nog iets op, dan volgt uit het log precies welke node dat is voor een gerichte 0.6.22-pin.
+- Alleen-kept-geval (niets te verwijderen): geen redeploy, direct toast op out2 "Boot cleanup: nothing to remove; kept N still-wired node(s) (...). See the Node-RED log.", geen marker, bsBusy meteen vrij. Gecombineerd geval: marker krijgt kept-array, verdict-toast plukt beide uitkomsten in één zin. Alle bestaande v0.6.20-contracts onaangeraat: RETIRED-lijst, bsPending vóór de POST, stille faalpaden, CLU_bsBusy-press-guard, clu0069/clu0070-opbouw, FM-rij-knop -> clu0010, versie-marker clu0002.
+- **Bugfix vóór release (geen release-risico, nooit uitgerold):** de eerste opzet liet de kept-orphan via continue uit de nieuwe deploy-array vallen — het gedragssim van de harness ving hem ("f158f was REMOVED from the deploy despite being fed"). De fed-tak pusht de node nu expliciet terug in bsOut; de v0621-fixture bewaakt dit permanent.
+- clu0002 boot marker 0.6.20 -> 0.6.21; version.json 0.6.20 -> 0.6.21; clu-bootstrap.json opnieuw gespiegeld (25 knopen, incl. de gewijzigde clu0064/clu0070-funcs).
+
+### Verified
+
+- test/harness.js 399 -> 405 checks: nieuwe v0.6.21-sectie (exacte ORPHANS-pin; feeder-scan-fixture houdt een gevoede f158f20182dfa7d7 in de deploy-set terwijl de vijf geretireerde widgets wel worden geveegd; marker kept-array met feeder-id; node.warn-spoor; clu0070-verdict-toast "Kept 1 still-wired node(s)"; kept-only-pad zonder redeploy met directe toast). totalNodes 137 / tabNodes 135, updater-cluster 24, bootstrap 25. Migration-sim 35/35 (ongewijzigd; de sweep leeft buiten het press-pad).
+
 ## [0.6.20] - 2026-12-15
 
 ### Changed
