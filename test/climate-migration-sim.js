@@ -1,10 +1,10 @@
 'use strict';
 /* Migration-path simulation: exactly what happens on the live instance.
  * - local flows = old flow (repo tab minus clu nodes, every placeholder filled
- *   with a stand-in REAL_ value) + the 26 bootstrap nodes imported from
+ *   with a stand-in REAL_ value) + the 23 bootstrap nodes imported from
  *   clu-bootstrap.json (nothing removed, nothing else touched)
- * - press [Update from GitHub] -> the REAL distributed brain (clu0030 ->
- *   clu0010 -> clu0012 version gate -> clu0040 -> clu0042 envelope decode
+ * - press the Flow manager Climate [Update] row button -> the REAL distributed
+ *   brain (clu0010 -> clu0012 version gate -> clu0040 -> clu0042 envelope decode
  *   + gate -> clu0046 -> clu0052 -> clu0048) runs all phases
  * - asserts: carry-over fills all placeholder fields, the merged deploy keeps
  *   the instance values (incl. the WTW state topic), the toast reports what
@@ -69,7 +69,7 @@ check(flowStore.CLU_adminBase === 'http://127.0.0.1:1880', 'boot: loopback admin
 check(String(r[0].payload).includes(repoVersion), 'boot status must show the installed version (v0.6.1 boot restore)');
 check(String((r[1] || {}).payload) === 'Running climate version ' + repoVersion + '.', 'boot must feed the Version widget (v0.6.2)');
 
-// 2. press [Update from GitHub]: v0.6.1 routes the update through the version check first
+// 2. press the FM Climate [Update] row button (v0.6.19: dashboard buttons retired): v0.6.1 routes the update through the version check first
 r = run('clu0010', { topic: 'update' });
 check(r && r.url.includes('api.github.com/repos/MikeyMan83/NR-Climate/contents/version.json'),
   'update press must fetch version.json via the GitHub API first');

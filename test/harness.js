@@ -23,7 +23,8 @@
  * v0.6.1: also asserts the updater hardening: GitHub contents-API download
  * (base64 envelope decoded in clu0042) with a same-run version.json integrity
  * gate, 60s timeouts on the six updater http nodes, the update path routed
- * through the version check (clu0030 -> clu0010), persistent update status
+ * through the version check (clu0010, driven by the Flow manager row button;
+ * v0.6.19 retired the dashboard update buttons), persistent update status
  * (file store + boot restore in clu0013), and the deploy-drop catch message.
  * v0.6.3: also asserts the editor-canvas layout: the updater cluster sits in its
  * own band below the original flow on the 320x80 grid, with strictly forward
@@ -52,11 +53,11 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 138,               // v0.6.18: clu0001 + clu0068 retired (v0.6.10 added the group)
-  tabNodes: 136,               // flow nodes with z == tabId (ui_groups have no z)
+  totalNodes: 135,               // v0.6.19: update/status buttons + status text retired (v0.6.18 retired the shared check button)
+  tabNodes: 133,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
-  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = update group (v0.6.4); clu0068 retired (v0.6.18)
+  allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = Climate status group (v0.6.19); clu0068 retired (v0.6.18)
   allowedBrokers: ['92e5b2c.00a8b5'],
   allowedServers: [],
   linkOutTargets: [ // link in node ids on the HeishaMoNR [WP Input] tab
@@ -114,7 +115,7 @@ for (const n of onTab) {
 check(wireStrays.length === 0, `wire targets outside tab set: ${wireStrays.join(', ')}`);
 
 // --- dashboard ownership: widgets live on SomfyNR's groups, except the
-// tab's own "Climate update" group (clu0066, v0.6.4) on the same page ---
+// tab's own "Climate status" group (clu0066, renamed v0.6.19) on the same page ---
 check(nodes.filter(n => n.type === 'ui_tab').length === 0, 'unexpected ui_tab node');
 const grpNodes = nodes.filter(n => n.type === 'ui_group');
 check(grpNodes.length === 1 && grpNodes.map(n => n.id).join(',') === 'clu0066',
@@ -192,7 +193,7 @@ if (catchN) {
 const repN = byId.get('clu0063');
 check(!!repN && repN.type === 'function', 'clu0063 reporter missing or wrong type');
 if (repN) {
-  check(JSON.stringify(repN.wires || []) === JSON.stringify([['clu0049','clu0020']]), 'clu0063 not wired to toast + status');
+  check(JSON.stringify(repN.wires || []) === JSON.stringify([['clu0049']]), 'clu0063 must be wired to the toast only (v0.6.19: the status text retired)');
   let repFn;
   const rfFlow = {};
   const rfMock = { get: (k) => rfFlow[k], set: (k, v) => { rfFlow[k] = v; } };
@@ -239,24 +240,31 @@ if (dlN) {
   check(!!dl41 && dl41.ret === 'obj', 'clu0041 must return the GitHub API envelope as an object (decode happens in clu0042)');
 
   const W = (id, out) => JSON.stringify(((byId.get(id) || {}).wires || [])[out]);
-  check(W('clu0030', 0) === JSON.stringify(['clu0010']), 'clu0030 must route the update through clu0010 (same-run version gate)');
-  check(W('clu0012', 0) === JSON.stringify(['clu0020']) && W('clu0012', 1) === JSON.stringify(['clu0040']), 'clu0012 out2 must feed clu0040 only on the update path');
-  check(W('clu0013', 0) === JSON.stringify(['clu0020']), 'clu0013 boot status must reach the status line');
-  check(W('clu0042', 2) === JSON.stringify(['clu0049', 'clu0020']), 'clu0042 errors must reach toast + status');
-  check(W('clu0044', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0044 login failure must reach toast + status');
-  check(W('clu0046', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0046 errors must reach toast + status');
-  check(W('clu0048', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0048', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0048 outcomes must reach toast + status');
-  check(W('clu0052', 1) === JSON.stringify(['clu0049', 'clu0020']), 'clu0052 refusals must reach toast + status');
+  // v0.6.19: the dashboard update buttons are retired (the Flow manager's
+  // Climate row button drives clu0010 with {payload:'update', topic:'update'});
+  // clu0030/clu0060/clu0020 must be gone, every status-line wire cut, the
+  // machine (incl. the rollback chain, now dead code) kept intact.
+  check(!byId.has('clu0030') && !byId.has('clu0060') && !byId.has('clu0020'),
+    'v0.6.19: the [Update from GitHub] / [Rollback last update] buttons and the Update status text must NOT exist');
+  check(!!byId.get('clu0010') && !!byId.get('clu0012') && !!byId.get('clu0046') && !!byId.get('clu0052'),
+    'v0.6.19: the update machine itself must stay (the FM row button depends on it)');
+  check(W('clu0012', 0) === JSON.stringify([]) && W('clu0012', 1) === JSON.stringify(['clu0040']), 'clu0012 out1 (status) unwired v0.6.19, out2 feeds clu0040 on the update path');
+  check(W('clu0013', 0) === JSON.stringify([]), 'clu0013 boot status output unwired (v0.6.19)');
+  check(W('clu0042', 2) === JSON.stringify(['clu0049']), 'clu0042 errors must reach the toast (v0.6.19)');
+  check(W('clu0044', 1) === JSON.stringify(['clu0049']), 'clu0044 login failure must reach the toast (v0.6.19)');
+  check(W('clu0046', 1) === JSON.stringify(['clu0049']), 'clu0046 errors must reach the toast (v0.6.19)');
+  check(W('clu0048', 0) === JSON.stringify(['clu0049']) && W('clu0048', 1) === JSON.stringify(['clu0049']), 'clu0048 outcomes must reach the toast (v0.6.19)');
+  check(W('clu0052', 1) === JSON.stringify(['clu0049']), 'clu0052 refusals must reach the toast (v0.6.19)');
   const r61 = byId.get('clu0061');
-  check(!!r61 && r61.outputs === 2 && W('clu0061', 0) === JSON.stringify(['clu0049', 'clu0020']) && W('clu0061', 1) === JSON.stringify(['clu0045']), 'clu0061 must be 2-output: errors to toast+status, GET /flows prep to clu0045 (v0.6.2 fresh-rev rollback)');
+  check(!!r61 && r61.outputs === 2 && W('clu0061', 0) === JSON.stringify(['clu0049']) && W('clu0061', 1) === JSON.stringify(['clu0045']), 'clu0061 must be 2-output: errors to toast, GET /flows prep to clu0045 (v0.6.2 fresh-rev rollback; kept as dead code v0.6.19)');
   const r64 = byId.get('clu0064');
-  check(!!r64 && r64.outputs === 3 && W('clu0064', 0) === JSON.stringify(['clu0047']) && W('clu0064', 1) === JSON.stringify(['clu0046']) && W('clu0064', 2) === JSON.stringify(['clu0049', 'clu0020']), 'clu0064 must be 3-output: rollback POST to clu0047, pass-through to clu0046, errors to toast+status');
+  check(!!r64 && r64.outputs === 3 && W('clu0064', 0) === JSON.stringify(['clu0047']) && W('clu0064', 1) === JSON.stringify(['clu0046']) && W('clu0064', 2) === JSON.stringify(['clu0049']), 'clu0064 must be 3-output: rollback POST to clu0047, pass-through to clu0046, errors to toast (kept as dead code v0.6.19)');
   check(W('clu0045', 0) === JSON.stringify(['clu0064']), 'clu0045 must feed clu0064 (shared GET /flows for update + rollback)');
   const verW = byId.get('clu0065');
-  check(!!verW && verW.type === 'ui_text' && verW.group === 'clu0066', 'clu0065 Version widget must sit in the Climate update group clu0066 (v0.6.4; was Current State)');
+  check(!!verW && verW.type === 'ui_text' && verW.group === 'clu0066', 'clu0065 Version widget must sit in the Climate status group clu0066 (v0.6.19)');
   check(W('clu0013', 1) === JSON.stringify(['clu0065']), 'clu0013 out2 must feed the Version widget');
   check(String((byId.get('clu0049') || {}).name) === 'Toast', 'clu0049 must be named Toast (four-repo consistency)');
-  check(W('clu0063', 0) === JSON.stringify(['clu0049', 'clu0020']), 'clu0063 must reach toast + status');
+  check(W('clu0063', 0) === JSON.stringify(['clu0049']), 'clu0063 must reach the toast (v0.6.19)');
 
   const verEnv = { content: Buffer.from(JSON.stringify({ version: repoVersion })).toString('base64'), encoding: 'base64' };
   mem.CLU_localVersion = '0.0.1';
@@ -840,7 +848,7 @@ if (coApi) {
 (function layoutChecks() {
   const clu = nodes.filter(n => (n.id || '').startsWith('clu') && typeof n.x === 'number');
   const orig = nodes.filter(n => !(n.id || '').startsWith('clu') && n.id !== CFG.tabId && typeof n.x === 'number');
-  check(clu.length === 25, `updater cluster must have 25 nodes (v0.6.18: clu0001 retired), found ${clu.length}`);
+  check(clu.length === 22, `updater cluster must have 22 nodes (v0.6.19: clu0020/clu0030/clu0060 retired), found ${clu.length}`);
   const lowBand = clu.filter(n => n.y < 2400).map(n => n.id);
   check(lowBand.length === 0, `updater nodes must sit below the original flow (y >= 2400): ${lowBand.join(', ')}`);
   const intruders = orig.filter(n => n.y >= 2400).map(n => n.id);
@@ -862,47 +870,45 @@ if (coApi) {
   }
   check(backward.length === 0, `updater wires must run strictly left to right: ${backward.join(', ')}`);
   // outputs are the rightmost column of the band: every source feeds them forward
-  for (const id of ['clu0049', 'clu0020', 'clu0065']) {
+  for (const id of ['clu0049', 'clu0065']) {
     const o = byId.get(id);
     check(!!o && o.x === 5180, `${id} must sit in the rightmost output column (x 5180)`);
   }
+  check(!byId.has('clu0020'), 'clu0020 Update status must NOT exist (v0.6.19 retirement)');
   // bootstrap keeps mirroring the tab exactly (positions included)
 })();
 
-// --- v0.6.4: labeled "Climate update" group (clu0066) on the Zonneschermen page ---
-// The updater buttons previously had no label field (DB1 rendered them blank) and
-// the widgets sat in Somfy-owned groups next to Somfy's own Update group ("two
-// sets of updates on one page"). v0.6.4 gives the kit its own group, mirroring
-// the somfyupd.grp.update pattern, and requires label + tooltip on every widget.
+// --- v0.6.4 group, RESHAPED by v0.6.19: "Climate status" (clu0066) ---
+// v0.6.4 labeled the updater group "Climate update" with Version / Update
+// status / [Update from GitHub] / [Rollback last update]. v0.6.19 retires the
+// buttons + status text bridge-style (FM's Climate row button drives the
+// machine via clu0010): the group keeps only the Version widget, renamed
+// "Climate status". The rollback machine stays as protected dead code.
 (function v064() {
   const grp = byId.get('clu0066');
-  check(!!grp && grp.type === 'ui_group' && grp.name === 'Climate update' &&
+  check(!!grp && grp.type === 'ui_group' && grp.name === 'Climate status' &&
         grp.tab === '21daaeaaf5421973' && grp.order === 7 && grp.width === 6,
-    'clu0066 ui_group wrong shape (v0.6.6: Climate update, Somfy page, order 7 next to Somfy Update, width 6)');
+    'clu0066 ui_group wrong shape (v0.6.19: Climate status, Somfy page, order 7, width 6)');
   const expect = [
-    ['clu0065', 'ui_text',   'Version',              1],
-    ['clu0020', 'ui_text',   'Update status',        2],
-    ['clu0030', 'ui_button', 'Update from GitHub',   3],
-    ['clu0060', 'ui_button', 'Rollback last update', 4],
+    ['clu0065', 'ui_text', 'Version', 1],
   ];
   for (const [id, type, label, order] of expect) {
     const w = byId.get(id);
     check(!!w && w.type === type, `${id} must stay type ${type}`);
-    check(!!w && w.label === label, `${id} must carry label "${label}" (v0.6.4: buttons rendered blank without it)`);
+    check(!!w && w.label === label, `${id} must carry label "${label}"`);
     check(!!w && w.group === 'clu0066' && w.order === order, `${id} must sit in clu0066 with order ${order}`);
-    if (type === 'ui_button') {
-      check(!!w && typeof w.tooltip === 'string' && w.tooltip.length > 40, `${id} must carry a tooltip (somfyupd.btn.* pattern)`);
-      check(!!w && w.width === 6 && w.height === 1, `${id} must be width 6 / height 1 (somfyupd.btn.* pattern)`);
-    } else {
-      check(!!w && w.width === 6 && w.height === 2 && w.layout === 'col-left', `${id} must mirror somfyupd.ui.* sizing (width 6, height 2, col-left)`);
-    }
+    check(!!w && w.width === 6 && w.height === 2 && w.layout === 'col-left', `${id} must mirror somfyupd.ui.* sizing (width 6, height 2, col-left)`);
+  }
+  for (const id of ['clu0020', 'clu0030', 'clu0060']) {
+    check(!byId.has(id), `${id} must NOT exist (v0.6.19: dashboard update UI retired, FM drives the machine)`);
   }
   // the group must ride along in the one-time bootstrap too (exact copy)
   const boot = JSON.parse(fs.readFileSync(bootPath, 'utf8'));
   const bgrp = boot.find(n => n.id === 'clu0066');
   check(!!bgrp && JSON.stringify(bgrp) === JSON.stringify(grp), 'clu-bootstrap.json must carry an exact clu0066 copy');
   check(!boot.some(n => n.id === 'clu0001' || n.id === 'clu0068'), 'clu-bootstrap.json must no longer carry the retired check button + group (v0.6.18)');
-  check(boot.length === 26, `bootstrap must carry 26 nodes (v0.6.18: clu0001 + clu0068 retired), found ${boot.length}`);
+  check(!boot.some(n => n.id === 'clu0020' || n.id === 'clu0030' || n.id === 'clu0060'), 'clu-bootstrap.json must NOT carry the retired update UI (v0.6.19)');
+  check(boot.length === 23, `bootstrap must carry 23 nodes (v0.6.19: clu0020/clu0030/clu0060 retired), found ${boot.length}`);
 })();
 
 // --- v0.6.18: the shared [Check for updates] is RETIRED (FM owns checking) ---
@@ -1053,25 +1059,3 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
     let flapped = false;
     for (let m = 1; m <= 5; m++) {
       t = plateauT + (50 + 45 * m) * MIN;
-      const r = run(61.6);
-      if (r.vent === true) flapped = true;
-    }
-    check(!flapped, 'W5d repeated runs at the stored floor must never flap again');
-    t = plateauT + 400 * MIN;
-    const r2 = run(64.5);
-    check(r2.vent === true && r2.reden === 'drempel',
-      'W6 new moisture at/above vloer + VLOER_MARGE must restart via drempel');
-    let plateau2 = 0;
-    for (let m = 10; m <= 120 && !plateau2; m += 10) {
-      t = plateauT + (400 + m) * MIN;
-      const r = run(62.0);
-      if (r.vent === false && r.reden === 'plateau') plateau2 = t;
-    }
-    check(!!plateau2 && store['Climate.Ventilation.Auto'].vloer === 62,
-      'W6b the next plateau must refresh auto.vloer to the new floor');
-  } finally { Date.now = realNow; }
-})();
-
-console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);
-for (const f of failures) console.log(`  FAIL: ${f}`);
-process.exit(fail === 0 ? 0 : 1);

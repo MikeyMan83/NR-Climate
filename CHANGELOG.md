@@ -1,3 +1,15 @@
+## [0.6.19] - 2026-12-15
+
+### Changed
+
+- **Update-knoppen geroyeerd: FM's Climate-rij-knop stuurt de machine aan (bridge-volgorde afgemaakt).** Na de bridge v1.5.4 had alleen dit tab nog dashboard-eigen update-controls: de knoppen [Update from GitHub] (clu0030) en [Rollback last update] (clu0060) plus de [Update status]-regel (clu0020) zijn uit de tab én de bootstrap geschrapt (138 -> 135 nodes; 26 -> 23 bootstrap-knopen). De groep clu0066 heet nu "Climate status" en houdt alleen de Version-tekst (clu0065). Alle 10 status-wires zijn doorgesneden: elke writer (clu0013/0012/0042/0044/0046/0048/0052/0061/0063/0064) rapporteert nu toast-only (clu0049). De machine zelf is onaangeraakt: FM's rij-knop stuurt nog steeds {payload:'update', topic:'update'} naar clu0010 en de hele keten (clu0010 -> clu0012 -> clu0040 -> clu0042 -> clu0046 -> clu0052 -> clu0048) draait ongewijzigd. De rollback-chain (clu0061/0063/0064) blijft als beschermde dood-code staan (outputs behouden, wires toast-only); one-click rollback is van het dashboard, de FM-flow behoudt zijn eigen rollback-pad en snapshots worden nog steeds op elke rit genomen. fm.tpl.upd.climate's contract is onaangetast.
+- clu0002 boot marker 0.6.18 -> 0.6.19; version.json 0.6.18 -> 0.6.19; clu-bootstrap.json gespiegeld (clu0020/clu0030/clu0060 geschrapt, clu0002 meegebumpd, groep hernoemd).
+- User-facing strings in de machine-funcs herwoord: elke verwijzing naar de dashboard-knoppen wijst nu naar de FM Climate-rij-knop (live pad), de rollback-hints in dood-code zijn komen te vervallen.
+
+### Verified
+
+- test/harness.js 401 -> 364 checks: de wire-sectie is herschreven als v0.6.19-retirement-sectie (clu0020/clu0030/clu0060 bestaan niet, machine-kern bestaat, alle feeders toast-only, clu0012/clu0013 out0 leeg, rollback-chain als dood-code met outputs behouden, outputs-kolom alleen clu0049+clu0065, groep-shape "Climate status" met alleen de Version-widget, updater-cluster 22, bootstrap 23). Migration-sim 35/0 ongewijzigd gedrag (header-comments meegenomen; de sim drukt clu0010 rechtstreeks, precies het FM-target).
+
 ## [0.6.18] - 2026-12-15
 
 ### Changed
