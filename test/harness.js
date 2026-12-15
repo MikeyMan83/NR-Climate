@@ -46,6 +46,14 @@
  * in a pointless drempel restart, 45/45 flapping all night): the Sturing remembers
  * auto.vloer at the plateau stop and a drempel restart needs new moisture
  * (badkamer >= vloer + VLOER_MARGE 2.0), backward compatible with vloer-less states.
+ * v0.6.20: also asserts the boot dead-node sweep (NR-Somfy v0.7.23/24 pattern;
+ * the merge NEVER deletes local-only nodes, so the retired update UI kept
+ * rendering on instances that rode v0.6.18/v0.6.19 - live-found 15 dec):
+ * clu0069 (+8 s) -> clu0070 (one-time verdict toast + GET /flows prep, or the
+ * adminAuth token-first hop) -> clu0064's _cluBs arm (exact RETIRED list,
+ * bsPending marker BEFORE the deploy POST, silent failure paths), the silent
+ * bs arms in clu0044/clu0048/clu0063, and the CLU_bsBusy update-press guard
+ * in clu0042.
  */
 const fs = require('fs');
 const path = require('path');
@@ -53,8 +61,8 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 135,               // v0.6.19: update/status buttons + status text retired (v0.6.18 retired the shared check button)
-  tabNodes: 133,               // flow nodes with z == tabId (ui_groups have no z)
+  totalNodes: 137,               // v0.6.20: boot dead-node sweep adds clu0069 + clu0070 (v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  tabNodes: 135,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
   allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = Climate status group (v0.6.19); clu0068 retired (v0.6.18)
@@ -848,7 +856,7 @@ if (coApi) {
 (function layoutChecks() {
   const clu = nodes.filter(n => (n.id || '').startsWith('clu') && typeof n.x === 'number');
   const orig = nodes.filter(n => !(n.id || '').startsWith('clu') && n.id !== CFG.tabId && typeof n.x === 'number');
-  check(clu.length === 22, `updater cluster must have 22 nodes (v0.6.19: clu0020/clu0030/clu0060 retired), found ${clu.length}`);
+  check(clu.length === 24, `updater cluster must have 24 nodes (v0.6.20 adds the sweep pair clu0069/clu0070; v0.6.19 retired clu0020/clu0030/clu0060), found ${clu.length}`);
   const lowBand = clu.filter(n => n.y < 2400).map(n => n.id);
   check(lowBand.length === 0, `updater nodes must sit below the original flow (y >= 2400): ${lowBand.join(', ')}`);
   const intruders = orig.filter(n => n.y >= 2400).map(n => n.id);
@@ -908,7 +916,7 @@ if (coApi) {
   check(!!bgrp && JSON.stringify(bgrp) === JSON.stringify(grp), 'clu-bootstrap.json must carry an exact clu0066 copy');
   check(!boot.some(n => n.id === 'clu0001' || n.id === 'clu0068'), 'clu-bootstrap.json must no longer carry the retired check button + group (v0.6.18)');
   check(!boot.some(n => n.id === 'clu0020' || n.id === 'clu0030' || n.id === 'clu0060'), 'clu-bootstrap.json must NOT carry the retired update UI (v0.6.19)');
-  check(boot.length === 23, `bootstrap must carry 23 nodes (v0.6.19: clu0020/clu0030/clu0060 retired), found ${boot.length}`);
+  check(boot.length === 25, `bootstrap must carry 25 nodes (v0.6.20 adds clu0069/clu0070; v0.6.19 retired the update UI), found ${boot.length}`);
 })();
 
 // --- v0.6.18: the shared [Check for updates] is RETIRED (FM owns checking) ---
@@ -1076,6 +1084,155 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
     check(!!plateau2 && store['Climate.Ventilation.Auto'].vloer === 62,
       'W6b the next plateau must refresh auto.vloer to the new floor');
   } finally { Date.now = realNow; }
+})();
+
+// --- v0.6.20: boot dead-node sweep (NR-Somfy v0.7.23/24 pattern) ---
+// The merge NEVER deletes local-only nodes, so the update UI retired in
+// v0.6.18/v0.6.19 kept rendering on instances that rode those releases
+// (live-found 15 dec: a stale status line + dead buttons inside the renamed
+// "Climate status" group). The sweep runs at boot (+8 s, clu0069 ->
+// clu0070): GET /flows -> clu0064's _cluBs arm strips the RETIRED ids and
+// redeploys once with a fresh rev; the verdict toast fires exactly once at
+// the next boot (done-marker). Every failure path is SILENT (no toast, no
+// CLU_lastUpdate pollution - retried at the next boot); update presses
+// during the sweep window are refused by the CLU_bsBusy guard in clu0042.
+(function v0620() {
+  const W = (id, out) => JSON.stringify(((byId.get(id) || {}).wires || [])[out]);
+  const inj69 = byId.get('clu0069');
+  check(!!inj69 && inj69.type === 'inject' && inj69.once === true && Number(inj69.onceDelay) === 8 &&
+        JSON.stringify(inj69.wires) === JSON.stringify([['clu0070']]),
+    'v0.6.20: clu0069 must be a boot inject (once, 8s delay) feeding clu0070');
+  const sw70 = byId.get('clu0070');
+  check(!!sw70 && sw70.type === 'function' && sw70.outputs === 3 &&
+        W('clu0070', 0) === JSON.stringify(['clu0049']) && W('clu0070', 1) === JSON.stringify(['clu0045']) &&
+        W('clu0070', 2) === JSON.stringify(['clu0043']),
+    'v0.6.20: clu0070 must be 3-output: verdict toast to clu0049, GET /flows prep to clu0045, adminAuth token hop to clu0043');
+  const f64 = (byId.get('clu0064') || {}).func || '';
+  check(f64.indexOf("var RETIRED = ['clu0001', 'clu0068', 'clu0020', 'clu0030', 'clu0060'];") !== -1,
+    'v0.6.20: clu0064 must pin the exact RETIRED sweep list (v0.6.18 + v0.6.19 retirements)');
+  check(f64.indexOf("flow.set('CLU_bsPending'") !== -1 &&
+        f64.indexOf("flow.set('CLU_bsPending'") < f64.indexOf('msg.url = bsBase2'),
+    'v0.6.20: clu0064 must write the bsPending marker BEFORE the sweep deploy POST (restart race)');
+  check((byId.get('clu0042') || {}).func.indexOf("msg.topic === 'update' && flow.get('CLU_bsBusy'") !== -1,
+    'v0.6.20: clu0042 must guard update presses against the boot-sweep window');
+
+  const mem = {}, file = {};
+  const logs = [];
+  const nodeMock = { log: (m) => logs.push('log: ' + m), warn: (m) => logs.push('warn: ' + m) };
+  const flowMock = { get: (k, s) => (s === 'file' ? file[k] : mem[k]), set: (k, v, s) => { (s === 'file' ? file : mem)[k] = v; } };
+  const envMock = { get: () => undefined };
+  const runB = (id, m, env) => {
+    const n = byId.get(id);
+    if (!n) { check(false, id + ' missing'); return null; }
+    let fn;
+    try { fn = new Function('flow', 'env', 'msg', 'node', 'Buffer', n.func + '\n'); }
+    catch (e) { check(false, id + ' does not parse (v0.6.20): ' + e.message); return null; }
+    return fn(flowMock, env || envMock, m, nodeMock, Buffer);
+  };
+
+  // clu0070 clean boot: no verdict toast, GET prep with _cluBs, bsBusy set
+  mem.CLU_adminBase = 'http://127.0.0.1:1880';
+  let r = runB('clu0070', { payload: 'boot-sweep' });
+  check(Array.isArray(r) && r[0] === null && r[1] && r[1]._cluBs === true &&
+        String(r[1].url).endsWith('/flows') && r[1].headers['Accept'] === 'application/json' &&
+        r[2] === null && mem.CLU_bsBusy === true,
+    'v0.6.20: clu0070 clean boot (no auth) must prep the admin GET /flows (_cluBs) and set CLU_bsBusy, no toast');
+
+  // clu0070 with adminAuth creds and no token: token-first hop (clu0042 pattern)
+  r = runB('clu0070', { payload: 'boot-sweep' },
+    { get: (k) => (k === 'CLIMATE_ADMIN_USER' ? 'admin' : (k === 'CLIMATE_ADMIN_PASS' ? 'pw' : undefined)) });
+  check(Array.isArray(r) && r[1] === null && r[2] && String(r[2].url).endsWith('/auth/token') &&
+        r[2].method === 'POST' && r[2]._cluBs === true,
+    'v0.6.20: clu0070 with creds and no token must take the token-first hop (memory is always empty at boot)');
+
+  // clu0070 verdict: pending marker not done -> one-time toast, done written
+  file.CLU_bsPending = { t: 'x', names: ['ui_text Update status', 'ui_button Update from GitHub'] };
+  r = runB('clu0070', { payload: 'boot-sweep' });
+  check(Array.isArray(r) && r[0] && String(r[0].payload).indexOf('removed 2 dead node(s) automatically') !== -1 &&
+        file.CLU_bsPending.done === true,
+    'v0.6.20: clu0070 must toast the previous boot cleanup verdict exactly once (done-marker)');
+  r = runB('clu0070', { payload: 'boot-sweep' });
+  check(Array.isArray(r) && r[0] === null,
+    'v0.6.20: clu0070 must not repeat the verdict toast (done-marker is sticky)');
+
+  // clu0064 sweep: dirty fixture -> POST without the RETIRED ids, marker written
+  mem.CLU_bsBusy = true;
+  const dirty = { rev: 'r9', flows: [
+    { id: 'clu0020', type: 'ui_text', name: 'Update status' },
+    { id: 'f158f20182dfa7d7', type: 'openweathermap in', name: 'OWM' },
+    { id: 'clu0001', type: 'ui_button', name: 'Check for updates' },
+    { id: 'some innocent node', type: 'debug' },
+  ] };
+  r = runB('clu0064', { statusCode: 200, payload: dirty, _cluBs: true });
+  let body = null; try { body = JSON.parse(r[0].payload); } catch (e) {}
+  check(Array.isArray(r) && r[0] && r[0].method === 'POST' && r[0].headers['Node-RED-Deployment-Type'] === 'full' &&
+        r[0]._cluBsPost === true && body && body.rev === 'r9' &&
+        !body.flows.some(n => ['clu0001', 'clu0068', 'clu0020', 'clu0030', 'clu0060'].indexOf(n.id) !== -1) &&
+        body.flows.some(n => n.id === 'f158f20182dfa7d7') && body.flows.length === 2 && !r[1] && !r[2],
+    'v0.6.20: clu0064 sweep must POST the swept flows with the fresh rev and keep the functional node');
+  check(file.CLU_bsPending && Array.isArray(file.CLU_bsPending.names) && file.CLU_bsPending.names.length === 2,
+    'v0.6.20: clu0064 sweep must record the removed node names in the bsPending marker');
+  check(logs.some(l => l.indexOf('boot cleanup: sweeping 2 dead node(s)') !== -1),
+    'v0.6.20: clu0064 sweep must leave a node.log trace');
+
+  // clu0064 sweep: clean instance -> fully silent, bsBusy cleared
+  mem.CLU_bsBusy = true;
+  delete file.CLU_bsPending;
+  r = runB('clu0064', { statusCode: 200, payload: { rev: 'r10', flows: [{ id: 'x' }] }, _cluBs: true });
+  check(Array.isArray(r) && r[0] === null && r[1] === null && r[2] === null &&
+        mem.CLU_bsBusy !== true && !file.CLU_bsPending,
+    'v0.6.20: clu0064 sweep on a clean instance must be fully silent and clear CLU_bsBusy');
+
+  // clu0064 sweep: 401 / non-200 / legacy shapes -> silent skips (retried next boot)
+  mem.CLU_token = 'tk';
+  mem.CLU_bsBusy = true;
+  r = runB('clu0064', { statusCode: 401, _cluBs: true });
+  check(Array.isArray(r) && !r[0] && !r[1] && !r[2] && mem.CLU_token === null && mem.CLU_bsBusy !== true &&
+        logs.some(l => l.indexOf('skipped (admin API refused, status 401)') !== -1),
+    'v0.6.20: clu0064 sweep on 401 must skip silently and clear the stale token');
+  r = runB('clu0064', { statusCode: 500, _cluBs: true });
+  check(Array.isArray(r) && !r[0] && !r[2] && logs.some(l => l.indexOf('skipped (GET /flows status 500)') !== -1),
+    'v0.6.20: clu0064 sweep must skip silently on a GET /flows error');
+  r = runB('clu0064', { statusCode: 200, payload: [1, 2, 3], _cluBs: true });
+  check(Array.isArray(r) && !r[0] && !r[2] && logs.some(l => l.indexOf('legacy /flows array shape') !== -1),
+    'v0.6.20: clu0064 sweep must skip silently on a legacy /flows array');
+
+  // clu0044: token hop carries _cluBs; bs login failure is silent
+  mem.CLU_adminBase = 'http://127.0.0.1:1880';
+  mem.CLU_bsBusy = true;
+  r = runB('clu0044', { statusCode: 200, payload: { access_token: 'NT' }, _cluBs: true });
+  check(Array.isArray(r) && r[0] && r[0]._cluBs === true && String(r[0].url).endsWith('/flows') && mem.CLU_token === 'NT',
+    'v0.6.20: clu0044 must carry the _cluBs phase marker across the token hop');
+  r = runB('clu0044', { statusCode: 401, _cluBs: true });
+  check(Array.isArray(r) && !r[0] && !r[1] && mem.CLU_bsBusy !== true && !file.CLU_lastUpdate,
+    'v0.6.20: clu0044 must stay silent on a boot-cleanup login failure (no toast, no lastUpdate)');
+
+  // clu0048: bs deploy result is silent; 2xx keeps the marker, failures clear it
+  mem.CLU_bsBusy = true;
+  file.CLU_bsPending = { t: 'x', names: ['a'] };
+  r = runB('clu0048', { statusCode: 200, _cluBsPost: true });
+  check(Array.isArray(r) && !r[0] && !r[1] && file.CLU_bsPending && file.CLU_bsPending.names.length === 1,
+    'v0.6.20: clu0048 must treat a landed bs deploy 2xx silently and keep the marker for the verdict');
+  r = runB('clu0048', { statusCode: 409, _cluBsPost: true });
+  check(Array.isArray(r) && !r[0] && !r[1] && file.CLU_bsPending === null,
+    'v0.6.20: clu0048 must clear the marker on a landed bs deploy failure (nothing was removed)');
+
+  // clu0063: bs catch is silent
+  mem.CLU_bsBusy = true;
+  r = runB('clu0063', { _cluBs: true, error: { message: 'connect ECONNREFUSED', source: { id: 'clu0045' } } });
+  check(r === null && mem.CLU_bsBusy !== true && !file.CLU_lastUpdate,
+    'v0.6.20: clu0063 must stay silent on a boot-cleanup HTTP error (retried next boot)');
+
+  // clu0042: update presses during the sweep window are refused
+  const tabEnv = { content: Buffer.from(JSON.stringify(nodes)).toString('base64'), encoding: 'base64' };
+  mem.CLU_bsBusy = true;
+  r = runB('clu0042', { statusCode: 200, payload: tabEnv, expected: repoVersion, topic: 'update' });
+  check(Array.isArray(r) && !r[0] && !r[1] && r[2] && String(r[2].payload).indexOf('Boot cleanup is still running') !== -1,
+    'v0.6.20: clu0042 must refuse an update press during the sweep window (toast hint)');
+  delete mem.CLU_bsBusy;
+  r = runB('clu0042', { statusCode: 200, payload: tabEnv, expected: repoVersion, topic: 'update' });
+  check(Array.isArray(r) && r[1] && String(r[1].url).endsWith('/flows'),
+    'v0.6.20: clu0042 must proceed normally once the sweep window is over');
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);
