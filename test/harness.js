@@ -1059,3 +1059,25 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
     let flapped = false;
     for (let m = 1; m <= 5; m++) {
       t = plateauT + (50 + 45 * m) * MIN;
+      const r = run(61.6);
+      if (r.vent === true) flapped = true;
+    }
+    check(!flapped, 'W5d repeated runs at the stored floor must never flap again');
+    t = plateauT + 400 * MIN;
+    const r2 = run(64.5);
+    check(r2.vent === true && r2.reden === 'drempel',
+      'W6 new moisture at/above vloer + VLOER_MARGE must restart via drempel');
+    let plateau2 = 0;
+    for (let m = 10; m <= 120 && !plateau2; m += 10) {
+      t = plateauT + (400 + m) * MIN;
+      const r = run(62.0);
+      if (r.vent === false && r.reden === 'plateau') plateau2 = t;
+    }
+    check(!!plateau2 && store['Climate.Ventilation.Auto'].vloer === 62,
+      'W6b the next plateau must refresh auto.vloer to the new floor');
+  } finally { Date.now = realNow; }
+})();
+
+console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);
+for (const f of failures) console.log(`  FAIL: ${f}`);
+process.exit(fail === 0 ? 0 : 1);
