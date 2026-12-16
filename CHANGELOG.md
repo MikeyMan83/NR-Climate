@@ -1,3 +1,9 @@
+## [0.6.24] - 2026-12-16
+
+### Fixed
+
+- **NOAA-writer schreef de zonnetijden van MORGEN weg (ceil-bug): de badkamer-dimmer hing sinds de v0.6.22-ride permanent in de nachttak.** Live bewezen 16 dec 2026 via de HA-connector: de Z-Wave dimmer (zwave_js node 18, endpoint 1) stond om 14:15, midden op de dag, op brightness 23/255, exact dimLevel nacht 9. Worteloorzaak in de sun-times writer `656772f9309ef7ea`: `var n = Math.ceil(jdNoon - 2451545.0 + 0.0008);`. `jdNoon` is al de exacte gehele Juliaanse Dag van vandaag 12:00 UTC, dus de ceil (inclusief de +0.0008) gaf structureel n + 1, waarmee de writer de zonnetijden van morgen wegschreef, waardoor `beforeSunrise` permanent in de toekomst lag en de nacht-tak (`now < beforeSunrise`) de hele dag waar was; de 03:00-inject herhaalde het elke dag. Fix: `var n = Math.round(jdNoon - 2451545.0);` (dezelfde NOAA-wiskunde, de juiste dag). Verwacht gedrag na de ride bij een schone off naar on-schakeling: brightness ~126 (dag 49) overdag, ~75 (schemer 29) in het schemervenster, ~23 (nacht 9) na zonsondergang. Nieuwe harness-hoekpalen: de drie NOAA-referentiepins zijn herberekend met de gerepareerde code (2026-12-16 = 08:44/16:30 CET, zelfde kalenderdag als het noon-payload), plus per pin twee extra date-checks dat beide globals binnen 12 uur van het noon-payload landen, plus een v0.6.24-blok dat de ceil-regel als verdwenen en de round-regel als aanwezig pint (harness 449/449, migration-sim 35/35).
+
 ## [0.6.23] - 2026-12-16
 
 ### Changed

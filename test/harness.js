@@ -66,7 +66,7 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 139,               // v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  totalNodes: 139,               // v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
   tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
@@ -1339,7 +1339,9 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
 
   // behavior sim: run the REAL writer func with mocked global + fixed timestamps
   // (pinned NOAA references for Zoetermeer 52.0575N 4.4930E, +-2 min tolerance;
-  //  the noon epochs are calendar-date-stable in both UTC and Europe/Amsterdam)
+  //  the noon epochs are calendar-date-stable in both UTC and Europe/Amsterdam;
+  //  v0.6.24: pins recomputed with the round fix - rise/set now land on the SAME
+  //  calendar day as the noon payload (ceil shifted them +1 day))
   const file = {};
   const globalMock = { get: (k, s) => file[k], set: (k, v, s) => { file[k] = v; } };
   const nodeMock = { warn: (m) => { throw new Error('unexpected node.warn: ' + m); } };
@@ -1348,9 +1350,9 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
   catch (e) { check(false, 'v0.6.22: writer func does not parse: ' + e.message); }
   if (fn) {
     const cases = [
-      { noon: 1797418800000, rise: 1797493531042, set: 1797521436541, label: '2026-12-16 (08:45/16:30 CET)'},
-      { noon: 1813572000000, rise: 1813634493351, set: 1813694771725, label: '2027-06-21 (05:21/22:06 CEST)'},
-      { noon: 1805540400000, rise: 1805607815424, set: 1805651707059, label: '2027-03-20 (06:43/18:55 CET)'},
+      { noon: 1797418800000, rise: 1797407084957, set: 1797435026033, label: '2026-12-16 (08:44/16:30 CET)'},
+      { noon: 1813572000000, rise: 1813548081446, set: 1813608359240, label: '2027-06-21 (05:21/22:05 CEST)'},
+      { noon: 1805540400000, rise: 1805521555723, set: 1805565203997, label: '2027-03-20 (06:45/18:53 CET)'},
     ];
     for (const c of cases) {
       file.Sunrise = undefined; file.Sunset = undefined;
@@ -1359,6 +1361,10 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
         'v0.6.22: Sunrise for ' + c.label + ' within 2 min of the NOAA reference');
       check(r && file.Sunset instanceof Date && Math.abs(file.Sunset.getTime() - c.set) < 120000,
         'v0.6.22: Sunset for ' + c.label + ' within 2 min of the NOAA reference');
+      check(r && Math.abs(file.Sunrise.getTime() - c.noon) < 43200000,
+        'v0.6.24: Sunrise on the same calendar day as the noon payload for ' + c.label);
+      check(r && Math.abs(file.Sunset.getTime() - c.noon) < 43200000,
+        'v0.6.24: Sunset on the same calendar day as the noon payload for ' + c.label);
       check(r && typeof r.payload === 'string' && r.payload.indexOf('Sunrise: ') === 0 && r.payload.indexOf('Sunset: ') !== -1,
         'v0.6.22: readable summary output for ' + c.label);
     }
@@ -1416,6 +1422,20 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
   const linkT = byId.get('0750629ff55b363f');
   check(linkT && linkT.type === 'link out' && (linkT.links || []).indexOf('7559389970f919c5') !== -1,
     'v0.6.23: Link out Temp must still target the WP Input Outside_Temperature socket');
+// v0.6.24: NOAA-writer day-fix (ceil -> round). jdNoon is already the exact
+// integer JD of today 12:00 UTC, so Math.ceil(jdNoon - 2451545.0 + 0.0008)
+// always returned n + 1: the writer stored TOMORROW's sun times and the Licht
+// Custom dimmer logic (function 21) stayed in the night branch all day
+// (live-proven 16 dec 2026: brightness 23/255 = night level 9 at 14:15).
+(function () {
+  const w24 = byId.get('656772f9309ef7ea');
+  const f24 = (w24 || {}).func || '';
+  check(f24.indexOf('Math.ceil(jdNoon') === -1,
+    'v0.6.24: writer must not ceil the already-integer noon JD');
+  check(f24.indexOf('Math.round(jdNoon - 2451545.0)') !== -1,
+    'v0.6.24: writer must round the noon JD to the current day');
+})();
+
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);
