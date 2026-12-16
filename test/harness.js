@@ -66,8 +66,8 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 138,               // v0.6.22: sun-times inject for the self-contained sunrise/sunset writer (v0.6.20 added the sweep pair clu0069 + clu0070; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
-  tabNodes: 136,               // flow nodes with z == tabId (ui_groups have no z)
+  totalNodes: 139,               // v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
   allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = Climate status group (v0.6.19); clu0068 retired (v0.6.18)
@@ -1376,6 +1376,46 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
   const wt = byId.get('1a48aedc1dea6edb');
   check(wt && wt.func && wt.func.indexOf('Sunscreen.Wind_PV') !== -1,
     'v0.6.22: wind/temp writer unchanged (dormant cluster)');
+})();
+
+// --- v0.6.23: OWM revival (outside temperature + wind protection live again) ---
+// Live-verified 16 Dec: the openweathermap in node (5bb48226c0d0aa58) had NO
+// trigger at all (no inject, no link-in, no schedule), so outside temperature
+// and wind have silently been dead: the whole chain OWM -> 1a48aedc1dea6edb ->
+// Link out Temp -> WP Input Outside_Temperature socket -> Sensor1 -> Value
+// mapping (WAR) -> "sensor - outside temperature" on WP Control (Ed's WAR
+// regulation) existed but never received a message, and Sunscreen.Wind_PV
+// (read by all four Somfy screen functions) was never written. v0.6.23 gives
+// the OWM node a trigger: inject f82d303f63848922 (every 900 s + once ~30 s
+// after boot) and corrects the city to Zoetermeer. Sunrise/sunset stays
+// independent of OWM since v0.6.22 (local NOAA calc).
+(function v0623() {
+  const NEWID = 'f82d303f63848922';
+  const inj = byId.get(NEWID);
+  check(!!inj && inj.type === 'inject', 'v0.6.23: OWM trigger inject node missing');
+  check(inj && inj.repeat === '900', 'v0.6.23: inject must fire every 900 s');
+  check(inj && inj.once === true && String(inj.onceDelay) === '30', 'v0.6.23: inject must fire once ~30 s after boot');
+  check(inj && JSON.stringify(inj.wires) === JSON.stringify([['5bb48226c0d0aa58']]), 'v0.6.23: inject must feed the OWM node');
+  check(inj && inj.g === '3e2aec1e567395b5' && inj.x === 170 && inj.y === 140,
+    'v0.6.23: inject sits in the Weerinformatie group above the OWM node');
+  const grp = byId.get('3e2aec1e567395b5');
+  check(grp && grp.nodes.indexOf(NEWID) !== -1, 'v0.6.23: inject in the Weerinformatie group membership list');
+
+  const owm = byId.get('5bb48226c0d0aa58');
+  check(owm && owm.type === 'openweathermap in' && owm.wtype === 'current', 'v0.6.23: OWM node type/wtype unchanged');
+  check(owm && owm.city === 'Zoetermeer' && owm.country === 'NL', 'v0.6.23: OWM city must be Zoetermeer (Michael lives there, not Benthuizen)');
+  check(owm && JSON.stringify(owm.wires) === JSON.stringify([['1a48aedc1dea6edb']]), 'v0.6.23: OWM output wiring unchanged (wind/temp writer)');
+
+  // regression guards: the v0.6.22 sun-times fix must be untouched by the revival
+  const sun = byId.get('d7a536261028922f');
+  check(sun && sun.crontab === '00 03 * * *' && JSON.stringify(sun.wires) === JSON.stringify([['656772f9309ef7ea']]),
+    'v0.6.23: sun-times inject (v0.6.22) untouched');
+  const wt = byId.get('1a48aedc1dea6edb');
+  check(wt && wt.func && wt.func.indexOf('Sunscreen.Wind_PV') !== -1 && wt.func.indexOf('Climate.Outside_tempc') !== -1,
+    'v0.6.23: wind/temp writer unchanged (writes Wind_PV + Outside_tempc)');
+  const linkT = byId.get('0750629ff55b363f');
+  check(linkT && linkT.type === 'link out' && (linkT.links || []).indexOf('7559389970f919c5') !== -1,
+    'v0.6.23: Link out Temp must still target the WP Input Outside_Temperature socket');
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

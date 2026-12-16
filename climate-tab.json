@@ -105,7 +105,8 @@
       "f158f20182dfa7d7",
       "b810a953d2241a88",
       "0750629ff55b363f",
-      "d7a536261028922f"
+      "d7a536261028922f",
+      "f82d303f63848922"
     ],
     "x": 54,
     "y": 79,
@@ -433,7 +434,7 @@
     "wtype": "current",
     "lon": "",
     "lat": "",
-    "city": "Benthuizen",
+    "city": "Zoetermeer",
     "country": "NL",
     "language": "nl",
     "x": 170,
@@ -648,6 +649,30 @@
     "x": 1080,
     "y": 140,
     "wires": []
+  },
+  {
+    "id": "f82d303f63848922",
+    "type": "inject",
+    "z": "4158a6db1a01f479",
+    "name": "OWM trigger: every 15 min + at boot",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "900",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "30",
+    "topic": "",
+    "g": "3e2aec1e567395b5",
+    "x": 170,
+    "y": 140,
+    "wires": [
+      [
+        "5bb48226c0d0aa58"
+      ]
+    ]
   },
   {
     "id": "d7a536261028922f",
@@ -2593,7 +2618,7 @@
     "props": [
       {
         "p": "payload",
-        "v": "0.6.22",
+        "v": "0.6.23",
         "vt": "str"
       }
     ],

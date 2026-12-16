@@ -1,3 +1,15 @@
+## [0.6.23] - 2026-12-16
+
+### Changed
+
+- **OWM-cluster herleeft: de buitentemperatuur (en de schermen-windbescherming) stromen weer.** Bevestigd op Michaels vraag "what is now driving the outside temp then?": NIETS — de openweathermap in-node (`5bb48226c0d0aa58`, city Benthuizen) had geen enkele trigger (geen inject, geen link-in, geen schedule; de in-node haalt alleen data bij een input-bericht), dus de hele keten stond stil: OWM → `1a48aedc1dea6edb` (schrijft `Sunscreen.Wind_PV` + `Climate.Outside_tempc`) → Link out Temp → de WP Input-buitentemperatuur-socket → Sensor1 → Value mapping (destination WAR) → "to WAR (T outside)" → link in "sensor - outside temperature" op WP Control (Ed's WAR-regeling). Zelfs de windwaarde (gelezen door alle vier de Somfy Functie <kamer>-nodes) kwam nooit binnen: de windbescherming van de schermen was net zo latent dood. Fix: nieuwe inject `f82d303f63848922` "OWM trigger: every 15 min + at boot" (interval 900 s + once ~30 s na boot) voedt de OWM-node; OWM city "Benthuizen" → "Zoetermeer" (Michaels correctie; lat/lon blijven leeg = city-lookup, free-API 96 calls/dag ruim binnen limieten). De revival maakt automatisch levend: de WAR-buitentemperatuur-feed (via de WP Input-dropdown-selectie `HW_sensors.sensor1`, actief zodra "Outside_tempc" geselecteerd is/staat), de schermen-windlogica, de wind-chart + ui_text op de Zonwering-pagina en `Climate.Outside_tempc`. De zonsopgang/-ondergangsfunctie blijft sinds v0.6.22 bewust onafhankelijk van OWM (lokale NOAA-berekening); deze revival raakt die niet.
+- **Credentials:** de OWM API-key woont in de runtime-credential-store bij node-id `5bb48226c0d0aa58`; de merge deployt de node zonder credentials-veld, dus de bestaande key blijft staan (standaard Node-RED-gedrag: alleen een expliciet credentials-object overschrijft). Verificatiepunt bij de rit: binnen 15 min verschijnt een waarde op de debug-nodes (158/279) en op de wind-widget; zo niet, dan OWM-node-status checken en eventueel de key 1x herinvoeren.
+- clu0002 boot marker 0.6.22 -> 0.6.23; version.json 0.6.22 -> 0.6.23; clu-bootstrap.json gespiegeld (alleen clu0002 meebumpd, 25 knopen). totalNodes 138 -> 139, tabNodes 136 -> 137.
+
+### Verified
+
+- test/harness.js 429 -> 441 checks: nieuwe v0.6.23-sectie (inject-pins: interval 900 s, boot-once ~30 s, wire naar de OWM-node, groepslidmaatschap, canvaspositie; OWM-pins: city Zoetermeer, wtype current, output-wiring ongewijzigd; regressie-pins: de v0.6.22-sun-times-inject + NOAA-writer onaangeroerd, wind/temp-writer schrijft nog steeds Wind_PV + Outside_tempc, Link out Temp target de WP Input-socket). Migration-sim 35/35 ongewijzigd.
+
 ## [0.6.22] - 2026-12-16
 
 ### Changed
