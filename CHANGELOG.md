@@ -1,3 +1,9 @@
+## [0.6.25] - 2026-12-16
+
+### Hardened
+
+- **Runtime-plausibiliteitspoort in de sun-times writer: een dag-verschovende berekeningsbug kan de badkamer-dimmer niet meer stilletjes in de verkeerde tak vastpinnen.** Naar Michaels "waarom zou ie niet terugvallen op het schema van gisteren": de 0.6.24-fix dichtte de ceil-bug aan de testkant (harde datum-pins), maar de runtime bleef kwetsbaar, want de writer overschreef `Sunrise`/`Sunset` blind zonder enige controle; een volgende berekeningsbug zou de dimmer dus weer de hele dag in de nachttak kunnen zetten, zonder vangrail. De writer valideert zijn resultaat nu vóór het opslaan: beide tijden moeten op DEZELFDE lokale kalenderdag als het referentiemoment liggen (in NL gaan zon op/onder nooit over middernacht, dus een andere dag is per definitie een rekenfout) en zonsondergang moet na zonsopgang volgen. Een ongeldig resultaat wordt geweigerd: één `node.warn` ("implausible") plus een "SKIPPED"-samenvatting naar de debug-node, en de VORIGE globals blijven onaangeroerd staan. De dimmer valt daarmee terug op de laatst bekende dag (gisteren t.o.v. vandaag wijkt in december ~1 min af, dus onzichtbaar) in plaats van op een verkeerde tak te blijven hangen. Nieuwe harness-hoekpalen (449 naar 457): een structuurpin op de gate, gedragspins dat een legitieme schrijfactie de oude waarden wél overschrijft en nog steeds de leesbare samenvatting geeft, en de historische ceil-bug wordt in-memory geherinjecteerd als bewuste regressie: de gate moet die off-day-schrijfactie blokkeren, de vorige globals intact laten, exact één warn geven en de SKIPPED-samenvatting tonen (harness 457/457, migration-sim 35/35).
+
 ## [0.6.24] - 2026-12-16
 
 ### Fixed

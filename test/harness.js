@@ -66,7 +66,7 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 139,               // v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  totalNodes: 139,               // v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
   tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
@@ -1434,6 +1434,47 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
     'v0.6.24: writer must not ceil the already-integer noon JD');
   check(f24.indexOf('Math.round(jdNoon - 2451545.0)') !== -1,
     'v0.6.24: writer must round the noon JD to the current day');
+})();
+
+// v0.6.25: writer plausibility gate (runtime hardening). The stored pair must
+// land on the SAME local calendar day as the reference moment and sunset must
+// follow sunrise; otherwise the write is refused (node.warn + SKIPPED
+// summary) and the PREVIOUS globals survive, so the dimmer falls back to the
+// last known day. Behavior pins: a legit write still overwrites pre-seeded
+// sentinels, and the historical ceil bug (re-injected in-memory as a deliberate
+// regression) is now blocked by the gate at runtime.
+(function () {
+  const w25 = byId.get('656772f9309ef7ea');
+  const f25 = (w25 || {}).func || '';
+  check(f25.indexOf('v0.6.25: plausibility gate') !== -1,
+    'v0.6.25: writer must carry the plausibility gate');
+  const file25 = {};
+  const gMock25 = { get: (k, s) => file25[k], set: (k, v, s) => { file25[k] = v; } };
+  const sentinelRise = new Date(1000000000000);
+  const sentinelSet = new Date(1000000300000);
+  const noon25 = 1797418800000; // 2026-12-16 12:00 UTC
+  const fn25 = new Function('global', 'node', 'msg', f25 + '\n');
+  file25.Sunrise = sentinelRise; file25.Sunset = sentinelSet;
+  const r25 = fn25(gMock25, { warn: () => { throw new Error('unexpected node.warn on a valid write'); } }, { payload: noon25 });
+  check(r25 && Math.abs(file25.Sunrise.getTime() - 1797407084957) < 120000 && Math.abs(file25.Sunset.getTime() - 1797435026033) < 120000,
+    'v0.6.25: gate must not block a legitimate same-day write');
+  check(r25 && typeof r25.payload === 'string' && r25.payload.indexOf('Sunrise: ') === 0,
+    'v0.6.25: valid write still returns the readable summary');
+  check(f25.indexOf('Math.round(jdNoon - 2451545.0)') !== -1,
+    'v0.6.25: ceil reinjection anchor missing (writer changed since v0.6.24?)');
+  const fBug = f25.replace('Math.round(jdNoon - 2451545.0)', 'Math.ceil(jdNoon - 2451545.0 + 0.0008)');
+  check(fBug !== f25,
+    'v0.6.25: ceil reinjection must actually change the func');
+  file25.Sunrise = sentinelRise; file25.Sunset = sentinelSet;
+  const warns25 = [];
+  const fnBug = new Function('global', 'node', 'msg', fBug + '\n');
+  const rBug = fnBug(gMock25, { warn: (m) => { warns25.push(m); } }, { payload: noon25 });
+  check(file25.Sunrise === sentinelRise && file25.Sunset === sentinelSet,
+    'v0.6.25: gate must BLOCK the off-day (ceil-bug) write and keep the previous globals');
+  check(warns25.length === 1 && String(warns25[0]).indexOf('implausible') !== -1,
+    'v0.6.25: rejection must warn exactly once (implausible)');
+  check(rBug && typeof rBug.payload === 'string' && rBug.payload.indexOf('SKIPPED') !== -1,
+    'v0.6.25: rejection summary must say the write was skipped');
 })();
 
 })();
