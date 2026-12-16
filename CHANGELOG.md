@@ -1,3 +1,15 @@
+## [0.6.22] - 2026-12-16
+
+### Changed
+
+- **Zelfvoorzienende sunrise/sunsetberekening: de badkamer-dimmer krijgt zijn tijdvensters terug (live-gevonden 16 dec via de flows(16)-verificatie).** De dimmerlogica op de Licht Custom-tab (function 21, night 9 / day 49 / dusk 29) leest `global.get('Sunrise'/'Sunset',"file")`, maar die globals werden NOOIT geschreven: de enige writer was `656772f9309ef7ea` "Sunrise and Sunset" op deze tab, en die was verweesd (nul feeders, live én in de repo), terwijl zijn beoogde bron - de openweathermap in-node `5bb48226c0d0aa58` - zelf door niets getriggerd wordt (geen inject, geen link-in, geen schedule; de in-node haalt alleen data bij een input-bericht). Het hele OWM-cluster staat daarmee al jaren stil; gevolg voor de dimmer: `new Date(undefined)` = Invalid Date, alle tijdvenster-comparisons false, dus dimLevel viel altijd terug op dimLevelDusk 29. Fix: de writer is herschreven naar een zelfvoorzienende NOAA-zonsopgangsvergelijking met vaste Zoetermeer-coördinaten (52.0575 N / 4.4930 O, ±1-2 min nauwkeurig; refrectie + schijndiameter via de standaard -0.833°-hoek, EoT via de transitcorrectie, DST automatisch via absolute tijdstippen), en krijgt een eigen trigger: nieuwe inject `d7a536261028922f` "Sun times: daily 03:00 + at boot" (elke dag 03:00 + once ~20 s na een boot/herstart, payload = actuele timestamp) in de Weerinformatie-groep links van de writer. De writer schrijft dezelfde globals (Date-objecten, file store) in hetzelfde formaat als voorheen, dus de dimmer op de Licht-tab hoeft niets te veranderen en blijft een domme consumer.
+- De writer-uitgang blijft op de debug-node `e5ce9837cdaed83e` (leesbare "Sunrise: ... | Sunset: ..."-samenvatting, zelfde formaat als de oude OWM-versie). Het dormant OWM-cluster (5bb48226c0d0aa58 -> 1a48aedc1dea6edb -> link outs) is met opzet onaangeraakt: Michael heeft de retirering (windbescherming schermen + WP-Input-buittentemperatuur zijn momenteel dood mee) voor een latere release gepland.
+- clu0002 boot marker 0.6.21 -> 0.6.22; version.json 0.6.21 -> 0.6.22; clu-bootstrap.json gespiegeld (alleen clu0002 meebumpd, 25 knopen; de inject en de writer zijn géén updater-nodes en zitten dus niet in de bootstrap). totalNodes 137 -> 138, tabNodes 135 -> 136.
+
+### Verified
+
+- test/harness.js 405 -> 429 checks: nieuwe v0.6.22-sectie (inject-structuurpins incl. crontab/boot/payload-vt/groepslidmaatschap/canvaspositie; writer-pins: geen OWM-payload-dependency meer, NOAA-constanten, file-store-globals, output-wire ongewijzigd, Zoetermeer-coördinaten; gedragssim van de ECHTE writer-func tegen drie gepinde NOAA-referentiedata (2026-12-16 08:45/16:30, 2027-06-21 05:21/22:06, 2027-03-20 06:43/18:55, ±2 min tolerantie) + boot-zonder-payload-edge; OWM-cluster-onaangeraakt-pins). Het algoritme is vóór het patchen lokaal gevalideerd: 5000 random dagen over ±3 jaar, nul faalgevallen (zonsmeridiaan altijd 12:15-13:50 lokaal, daglengte 7.6-16.8 u op 52° N, rise < noon < set), plus checks op beide DST-overgangen. Migration-sim 35/35 ongewijzigd.
+
 ## [0.6.21] - 2026-12-15
 
 ### Changed

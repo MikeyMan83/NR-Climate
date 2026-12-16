@@ -66,8 +66,8 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 137,               // v0.6.20: boot dead-node sweep adds clu0069 + clu0070 (v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
-  tabNodes: 135,               // flow nodes with z == tabId (ui_groups have no z)
+  totalNodes: 138,               // v0.6.22: sun-times inject for the self-contained sunrise/sunset writer (v0.6.20 added the sweep pair clu0069 + clu0070; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  tabNodes: 136,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
   allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = Climate status group (v0.6.19); clu0068 retired (v0.6.18)
@@ -1304,6 +1304,78 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
         String(r[2].payload).indexOf('nothing to remove; kept 1 still-wired node(s) (f158f20182dfa7d7)') !== -1 &&
         !file.CLU_bsPending && mem.CLU_bsBusy !== true,
     'v0.6.21: kept-only must NOT deploy - one direct toast (no marker), bsBusy cleared');
+})();
+
+// --- v0.6.22: local sunrise/sunset (bathroom dimmer fix) ---
+// The dimmer logic on the Licht Custom tab (function 21) reads global
+// Sunrise/Sunset; the only writer (656772f9309ef7ea "Sunrise and Sunset") was
+// orphaned (nothing fed it, live and in the repo) and its intended source - the
+// openweathermap in node 5bb48226c0d0aa58 - has no trigger at all, so the
+// globals were never written and the dimmer always fell back to its dusk level.
+// v0.6.22 makes the writer self-contained (NOAA sunrise equation, fixed
+// Zoetermeer coordinates) and gives it a trigger: inject d7a536261028922f
+// (daily at 03:00 + once ~20 s after boot) with payload = current timestamp.
+// The dormant OWM cluster stays untouched (retirement is a later release).
+(function v0622() {
+  const NEWID = 'd7a536261028922f';
+  const inj = byId.get(NEWID);
+  check(!!inj && inj.type === 'inject', 'v0.6.22: sun-times inject node missing');
+  check(inj && inj.crontab === '00 03 * * *', 'v0.6.22: inject must fire daily at 03:00');
+  check(inj && inj.once === true && Number(inj.onceDelay) === 20, 'v0.6.22: inject must fire once ~20 s after boot');
+  check(inj && JSON.stringify(inj.wires) === JSON.stringify([['656772f9309ef7ea']]), 'v0.6.22: inject must feed the sun writer');
+  check(inj && inj.props && inj.props[0] && inj.props[0].vt === 'date', 'v0.6.22: inject payload must be the current timestamp (vt date)');
+  check(inj && inj.g === '3e2aec1e567395b5' && inj.x === 170 && inj.y === 260 && inj.x < 530,
+    'v0.6.22: inject sits left of the writer inside the Weerinformatie group');
+  const grp = byId.get('3e2aec1e567395b5');
+  check(grp && grp.nodes.indexOf(NEWID) !== -1, 'v0.6.22: inject in the Weerinformatie group membership list');
+
+  const w = byId.get('656772f9309ef7ea');
+  const f = (w || {}).func || '';
+  check(f.indexOf('msg.payload.sunrise') === -1, 'v0.6.22: writer must not depend on the OWM payload anymore');
+  check(f.indexOf('0.98560028') !== -1 && f.indexOf('102.9372') !== -1, 'v0.6.22: writer must implement the NOAA sunrise equation');
+  check(f.indexOf('global.set("Sunrise"') !== -1 && f.indexOf('"file"') !== -1, 'v0.6.22: writer must store Sunrise/Sunset in the file store');
+  check(JSON.stringify((w || {}).wires) === JSON.stringify([['e5ce9837cdaed83e']]), 'v0.6.22: writer output wire unchanged (debug node)');
+  check(f.indexOf('52.0575') !== -1 && f.indexOf('4.4930') !== -1, 'v0.6.22: writer pins the Zoetermeer coordinates');
+
+  // behavior sim: run the REAL writer func with mocked global + fixed timestamps
+  // (pinned NOAA references for Zoetermeer 52.0575N 4.4930E, +-2 min tolerance;
+  //  the noon epochs are calendar-date-stable in both UTC and Europe/Amsterdam)
+  const file = {};
+  const globalMock = { get: (k, s) => file[k], set: (k, v, s) => { file[k] = v; } };
+  const nodeMock = { warn: (m) => { throw new Error('unexpected node.warn: ' + m); } };
+  let fn = null;
+  try { fn = new Function('global', 'node', 'msg', f + '\n'); }
+  catch (e) { check(false, 'v0.6.22: writer func does not parse: ' + e.message); }
+  if (fn) {
+    const cases = [
+      { noon: 1797418800000, rise: 1797493531042, set: 1797521436541, label: '2026-12-16 (08:45/16:30 CET)'},
+      { noon: 1813572000000, rise: 1813634493351, set: 1813694771725, label: '2027-06-21 (05:21/22:06 CEST)'},
+      { noon: 1805540400000, rise: 1805607815424, set: 1805651707059, label: '2027-03-20 (06:43/18:55 CET)'},
+    ];
+    for (const c of cases) {
+      file.Sunrise = undefined; file.Sunset = undefined;
+      const r = fn(globalMock, nodeMock, { payload: c.noon });
+      check(r && file.Sunrise instanceof Date && Math.abs(file.Sunrise.getTime() - c.rise) < 120000,
+        'v0.6.22: Sunrise for ' + c.label + ' within 2 min of the NOAA reference');
+      check(r && file.Sunset instanceof Date && Math.abs(file.Sunset.getTime() - c.set) < 120000,
+        'v0.6.22: Sunset for ' + c.label + ' within 2 min of the NOAA reference');
+      check(r && typeof r.payload === 'string' && r.payload.indexOf('Sunrise: ') === 0 && r.payload.indexOf('Sunset: ') !== -1,
+        'v0.6.22: readable summary output for ' + c.label);
+    }
+    // boot edge without a numeric payload: falls back to now(), still writes both globals
+    file.Sunrise = undefined; file.Sunset = undefined;
+    const r2 = fn(globalMock, nodeMock, {});
+    check(r2 && file.Sunrise instanceof Date && file.Sunset instanceof Date && file.Sunset.getTime() > file.Sunrise.getTime(),
+      'v0.6.22: writer works without msg.payload (falls back to now)');
+  }
+
+  // the dormant OWM cluster must stay untouched by this release
+  const owm = byId.get('5bb48226c0d0aa58');
+  check(owm && JSON.stringify(owm.wires) === JSON.stringify([['1a48aedc1dea6edb']]),
+    'v0.6.22: OWM node wiring unchanged (retirement is a later release)');
+  const wt = byId.get('1a48aedc1dea6edb');
+  check(wt && wt.func && wt.func.indexOf('Sunscreen.Wind_PV') !== -1,
+    'v0.6.22: wind/temp writer unchanged (dormant cluster)');
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);
