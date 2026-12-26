@@ -74,6 +74,16 @@
  * node.warn, a running run self-stops via the plateau path, stale woonkamer
  * blocks only the drempel branch, and missing stamps stay valid = the ride
  * has no start gap).
+ * v0.6.28: REGIME CHANGE, delta-only controller (Claude design): the
+ * absolute-threshold machine (drempel/piek/vloer/plateau/pauze/Daal) is
+ * retired. Start: armed && delta > trigger (Climate.Humidity.Delta dashboard
+ * value, fallback 10). Stop: delta < trigger/2 or after 60 minutes. Re-arm:
+ * delta < trigger - 2 once. Stale (90 min) or zero on EITHER sensor blocks or
+ * stops (Reden sensor, no warn). New 5-minute tick inject drives the cap and
+ * the re-arm between sensor reports. The S/W (v0.6.0/0.6.8/0.6.17) and P/V
+ * (v0.6.26/0.6.27) fixture sections were replaced by the D/E series,
+ * including the measured 25 Dec shower-cluster replay (04:02-night no-start,
+ * 12:25 start, 13:25 cap, 14:43 re-trigger).
  */
 const fs = require('fs');
 const path = require('path');
@@ -81,8 +91,8 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 139,               // v0.6.27: vloer undercut reset + sensor validity stamps (v0.6.26: piek-duration guard (parked >= 65 piek run stops as piek-plateau, floor capped at TH_DIRECT); v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
-  tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
+  totalNodes: 140,               // v0.6.28: delta-only controller (Claude design) + 5-min Sturing tick inject               // v0.6.27: vloer undercut reset + sensor validity stamps (v0.6.26: piek-duration guard (parked >= 65 piek run stops as piek-plateau, floor capped at TH_DIRECT); v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  tabNodes: 138,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
   allowedGroups: ['11b8876a7b7e5539', 'cdd6bc3a70d5012e', '85e909c93386b7a6', 'clu0066'], // owned by SomfyNR; clu0066 = Climate status group (v0.6.19); clu0068 retired (v0.6.18)
@@ -389,16 +399,26 @@ if (wtwN) {
     `WTW state topic "${wtwN.topic}" must be placeholderized (carry-over protected)`);
 }
 
-// --- WTW AUTO state machine (v0.6.0): hysteresis, plateau-stop, reason field ---
+// --- WTW AUTO state machine (v0.6.28): delta-only controller (Claude design) ---
+// The absolute-threshold regime (drempel 60-65 + piek >= 65 + vloer + plateau
+// + pauze + Daal) is retired. The machine runs on the badkamer-minus-woonkamer
+// delta alone: start when armed and delta > the dashboard trigger
+// (Climate.Humidity.Delta, fallback 10), stop at delta < trigger/2 or after
+// 60 minutes, re-arm once the delta has dipped below trigger - 2. A stale
+// (90 min) or zero reading on EITHER sensor blocks new starts and stops a
+// running run (Reden sensor, no warn). MANUAL keeps priority; the brein owns
+// both relays (middel via msg1, hoog via msg5, AUTO never drives hoog).
 const sturingN = byId.get('9a43413efc876ad0');
 check(!!sturingN && sturingN.type === 'function', '9a43413efc876ad0 (Sturing ventilatie) missing');
 check(sturingN && sturingN.outputs === 6, 'Sturing ventilatie must keep its six output contracts');
 check(sturingN && sturingN.func.indexOf('Climate.Ventilation.Auto') !== -1 &&
-      sturingN.func.indexOf('pauseTot') !== -1 &&
-      sturingN.func.indexOf('TH_DIRECT') !== -1,
-  'Sturing must keep the v0.6.0 AUTO state in the file store with pause + direct threshold');
+      sturingN.func.indexOf('scherp') !== -1 &&
+      sturingN.func.indexOf('|| 10;') !== -1,
+  'Sturing must keep the delta regime: file-store state with scherp and the 10 fallback trigger');
+check(sturingN && (sturingN.wires[5] || []).indexOf('5726d425457f0b6f') !== -1,
+  'Sturing output 6 must keep driving the hoog relay (the brein owns both relays)');
 
-(function sturingSim() {
+(function sturingSimDelta() {
   const node = byId.get('9a43413efc876ad0');
   if (!node) return;
   let fn;
@@ -406,137 +426,86 @@ check(sturingN && sturingN.func.indexOf('Climate.Ventilation.Auto') !== -1 &&
   catch (e) { check(false, 'Sturing does not parse: ' + e.message); return; }
   const store = {};
   const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
-  store['Climate.Humidity.Delta'] = 5;
-  store['Climate.Livingroom.Humidity'] = 54;
+  store['Climate.Humidity.Delta'] = 10;
+  store['Climate.Livingroom.Humidity'] = 55;
   const realNow = Date.now;
   let t = 0;
   Date.now = () => t;
   const MIN = 60 * 1000;
-  const run = (bad, opts) => {
+  const fresh = () => { store['Climate.Bathroom.Humidity_ts'] = t - 5 * MIN; store['Climate.Livingroom.Humidity_ts'] = t - 5 * MIN; };
+  const run = (bad, woon, cmd) => {
+    fresh();
     store['Climate.Bathroom.Humidity'] = bad;
-    if (opts) for (const k of Object.keys(opts)) store[k] = opts[k];
-    const out = fn(g, {});
-    const red = /Reden: (\w+)/.exec(String(out[0].payload));
-    return { vent: out[1].payload, reden: red ? red[1] : null, payload: String(out[0].payload) };
+    if (woon !== undefined) store['Climate.Livingroom.Humidity'] = woon;
+    const out = fn(g, cmd === undefined ? {} : { payload: cmd });
+    const red = /Reden: ([\w-]+)/.exec(String(out[0].payload));
+    return { vent: out[1].payload, hoog: (out[5].payload || {}).value, reden: red ? red[1] : null, payload: String(out[0].payload) };
   };
+  const state = () => store['Climate.Ventilation.Auto'];
   try {
-    t = 0;
-    let r = run(62);
-    check(r.vent === true && r.reden === 'drempel', 'S1 cold start must switch on (drempel)');
-    t = 10 * MIN; r = run(57);
-    check(r.vent === true && r.reden === 'drogen', 'S2 hysteresis keeps a run on at 57%');
-    t = 20 * MIN; r = run(54);
-    check(r.vent === false && r.reden === 'doel', 'S3 below 55% must switch off (doel)');
-    t = 22 * MIN; r = run(57);
-    check(r.vent === false && r.reden === 'rust', 'S3b hysteresis must block a restart between 55 and 60');
-    t = 25 * MIN; r = run(66, { 'Climate.Livingroom.Humidity': 66 });
-    check(r.vent === true && r.reden === 'piek', 'S4 a >= 65 peak must switch on without the delta gate');
-    t = 40 * MIN; r = run(62);
-    check(r.vent === true && r.reden === 'drogen', 'S5a the run continues (drogen)');
-    const start = 40;
-    const flat = [62.0, 62.1, 62.0, 61.9, 62.0, 62.1, 61.9, 62.0];
-    let plateauT = 0;
-    for (let idx = 0; idx < flat.length && !plateauT; idx++) {
-      t = (start + (idx + 1) * 10) * MIN;
-      r = run(flat[idx]);
-      if (r.vent === false && r.reden === 'plateau') plateauT = t;
+    fresh();
+    // D1 the 04:02 night (26 dec, live-measured): badkamer 65.5, woonkamer 59 -> NO start
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    let r = run(65.5, 59);
+    check(r.vent === false && r.reden === 'rust',
+      'D1 the parked 04:02 night (delta 6.5) must never start (the failure this regime removes)');
+    // D2 the dead band (delta 5-10) must not start either
+    r = run(62, 55);
+    check(r.vent === false && r.reden === 'rust', 'D2 a delta-7 damp bathroom must stay off (no absolute threshold anymore)');
+    // D3 a shower crosses the trigger
+    t = 10 * MIN; r = run(66, 55);
+    check(r.vent === true && r.reden === 'douche', 'D3 delta 11 must start the run (douche)');
+    const st = state();
+    check(st.aan === true && st.scherp === false && st.sinds === t,
+      'D3b the start must arm the run exactly: {aan, sinds: now, scherp: false}');
+    // D4 a run keeps drying above the stop line
+    t = 25 * MIN; r = run(63, 55);
+    check(r.vent === true && r.reden === 'drogen', 'D4 delta 8 mid-run must keep drying');
+    // D5 stop at delta < STOP (5)
+    t = 30 * MIN; r = run(59, 55);
+    check(r.vent === false && r.reden === 'doel', 'D5 delta 4 must stop the run (doel)');
+    check(state().aan === false, 'D5b the stop must clear aan');
+    // D6 the 60-minute cap, evaluated on 5-minute ticks
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    t = 100 * MIN; r = run(66, 55);
+    let capT = 0;
+    for (let m = 105; m <= 175 && !capT; m += 5) {
+      t = m * MIN; r = run(64, 55);
+      if (r.vent === false && r.reden === 'maxtijd') capT = m;
     }
-    check(!!plateauT, 'S5b a flat bathroom must trigger the plateau stop');
-    const st = store['Climate.Ventilation.Auto'];
-    check(st && st.pauseTot === plateauT + 45 * MIN, 'S5c the plateau pause must be exactly 45 min');
-    t = plateauT + 10 * MIN; r = run(62);
-    check(r.vent === false && r.reden === 'pauze', 'S6 the pause must block a restart');
-    t = plateauT + 15 * MIN; r = run(66);
-    check(r.vent === true && r.reden === 'piek', 'S7 a new peak must break the pause');
-    check(store['Climate.Ventilation.Auto'].pauseTot === 0, 'S7b the peak must clear the pause');
-    r = run(60, { 'Climate.Ventilation.ManualOverride': true, 'Climate.Ventilation.ManualState': false });
-    check(r.vent === false && r.reden === 'handmatig', 'S8 MANUAL must override AUTO');
-    check(r.payload.indexOf('Daal: ') !== -1,
-      'S8b MANUAL mode must still report Daal (v0.6.9 hoisted rate)');
+    check(capT === 160, 'D6 the cap must stop the run exactly at the 60-min tick (got ' + capT + ')');
+    check(state().scherp === false, 'D6b a capped run must leave the trigger disarmed');
+    // D7 re-arm hysteresis: a post-cap shower must NOT fire until delta < 8 once
+    t = 165 * MIN; r = run(67, 55);
+    check(r.vent === false && r.reden === 'rust', 'D7 a disarmed machine must ignore a fresh shower (delta 12, no re-arm yet)');
+    t = 170 * MIN; r = run(61, 55);
+    check(state().scherp === true, 'D7b delta 6 (< trigger - 2) must re-arm the trigger');
+    t = 175 * MIN; r = run(67, 55);
+    check(r.vent === true && r.reden === 'douche', 'D7c the re-armed trigger must fire again on delta 12');
+    // D8 the 9-10 hover must not cycle
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: false };
+    t = 300 * MIN; r = run(64, 55);
+    check(r.vent === false && state().scherp === false, 'D8 a delta-9 hover must neither start nor re-arm (no cycling)');
+    // D9 MANUAL keeps priority and owns the hoog relay
+    store['Climate.Ventilation.ManualOverride'] = true;
+    store['Climate.Ventilation.ManualState'] = false;
+    r = run(67, 55, 'hoog');
+    check(r.vent === false && r.reden === 'handmatig', 'D9 MANUAL must override AUTO (handmatig)');
+    check(r.hoog === true, 'D9b cmd hoog must drive the hoog relay while ManualOverride is on');
+    check(state().aan === false, 'D9c MANUAL must clear the AUTO run state');
     delete store['Climate.Ventilation.ManualOverride'];
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    t = (start + 90) * MIN;
-    r = run(62, { 'Climate.Livingroom.Humidity': 61 });
-    check(r.vent === false && r.reden === 'rust', 'S9 the delta gate must keep the WTW off');
-    r = run(62);
-    check(r.payload.indexOf('Mode: AUTO') !== -1 && r.payload.indexOf('Reden: ') !== -1,
-      'Sturing payload must report Mode and Reden');
-    check(r.payload.indexOf('Daal: ') !== -1,
-      'Sturing payload must always report Daal (v0.6.9)');
-  } finally { Date.now = realNow; }
-})();
-
-
-// --- WTW winter tuning (v0.6.8): MIN_DAAL 0.3 -> 1.0 %/h ---
-check(sturingN && sturingN.func.indexOf("var MIN_DAAL = Number(global.get('Climate.Ventilation.MIN_DAAL', \"file\")) || 1.0;") !== -1,
-  'Sturing must read MIN_DAAL from the file store with the 1.0 fallback (v0.6.9 dashboard setting)');
-check(sturingN && sturingN.func.indexOf('daaltempo < MIN_DAAL %/uur') !== -1,
-  'Sturing doc comment must state the MIN_DAAL plateau threshold (v0.6.9)');
-(function sturingSimWinter() {
-  const node = byId.get('9a43413efc876ad0');
-  if (!node) return;
-  let fn;
-  try { fn = new Function('global', 'msg', node.func + '\n'); }
-  catch (e) { check(false, 'Sturing does not parse (winter sim): ' + e.message); return; }
-  const store = {};
-  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
-  store['Climate.Humidity.Delta'] = 5;
-  store['Climate.Livingroom.Humidity'] = 56;
-  const realNow = Date.now;
-  let t = 0;
-  Date.now = () => t;
-  const MIN = 60 * 1000;
-  const run = (bad) => {
-    store['Climate.Bathroom.Humidity'] = bad;
-    const out = fn(g, {});
-    const red = /Reden: (\w+)/.exec(String(out[0].payload));
-    return { vent: out[1].payload, reden: red ? red[1] : null };
-  };
-  try {
-    // a winter crawl: 0.5 %/h decline must now count as a plateau (at 0.3 it kept drying for hours)
-    t = 60 * MIN; run(62); // drempel start (delta 6 > 5), sinds = 60 min
-    let slowStop = 0;
-    for (let m = 70; m <= 180 && !slowStop; m += 10) {
-      t = m * MIN;
-      const r = run(62 - (m - 60) * 0.5 / 60);
-      if (r.vent === false && r.reden === 'plateau') slowStop = t;
-    }
-    check(!!slowStop, 'W1 a 0.5 %/h decline must trigger the plateau stop (v0.6.8; at MIN_DAAL 0.3 this kept drying)');
-    check(slowStop >= 105 * MIN, 'W1b the winter plateau stop must honor the 45-min minimum run (not before 45 min after the start)');
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    // a fast post-shower decline: 1.5 %/h must keep drying
-    t = 200 * MIN; run(68); // piek start
-    let fastStop = 0;
-    for (let m = 210; m <= 320 && !fastStop; m += 10) {
-      t = m * MIN;
-      const r = run(68 - (m - 200) * 1.5 / 60);
-      if (r.vent === false && r.reden === 'plateau') fastStop = t;
-    }
-    check(!fastStop, 'W2 a 1.5 %/h post-shower decline must keep drying (no plateau)');
-    // W3 (v0.6.9 setting): store MIN_DAAL=0.4 -> the W1 crawl (0.5 %/h) keeps drying
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    store['Climate.Ventilation.MIN_DAAL'] = 0.4;
-    t = 400 * MIN; run(62); // drempel start (delta 6 > 5)
-    let w3stop = 0;
-    for (let m = 410; m <= 520 && !w3stop; m += 10) {
-      t = m * MIN;
-      const r = run(62 - (m - 400) * 0.5 / 60);
-      if (r.vent === false && r.reden === 'plateau') w3stop = t;
-    }
-    check(!w3stop, 'W3 MIN_DAAL=0.4 must keep the 0.5 %/h crawl drying (W1 plateaus it at 1.0)');
-    // W4 (v0.6.9 setting): store MIN_DAAL=2.0 -> a 1.5 %/h decline now plateaus
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    store['Climate.Ventilation.MIN_DAAL'] = 2.0;
-    t = 600 * MIN; run(63); // drempel start (delta 7 > 5)
-    let w4stop = 0;
-    for (let m = 610; m <= 720 && !w4stop; m += 10) {
-      t = m * MIN;
-      const r = run(63 - (m - 600) * 1.5 / 60);
-      if (r.vent === false && r.reden === 'plateau') w4stop = t;
-    }
-    check(!!w4stop, 'W4 MIN_DAAL=2.0 must plateau the 1.5 %/h decline (W2 keeps drying at 1.0)');
-    check(w4stop >= 645 * MIN, 'W4b the setting-driven plateau must honor the 45-min minimum run');
-    delete store['Climate.Ventilation.MIN_DAAL'];
+    // D10 AUTO never drives hoog
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    t = 400 * MIN; r = run(67, 55);
+    check(r.vent === true && r.hoog === false, 'D10 AUTO must never drive the hoog relay');
+    // D11 the dashboard trigger is honored (9: start > 9, stop < 4.5)
+    store['Climate.Humidity.Delta'] = 9;
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    t = 500 * MIN; r = run(64.5, 55);
+    check(r.vent === true && r.reden === 'douche', 'D11 trigger 9 must start at delta 9.5');
+    t = 510 * MIN; r = run(59.2, 55);
+    check(r.vent === false && r.reden === 'doel', 'D11b trigger 9 must stop at delta < 4.5');
+    store['Climate.Humidity.Delta'] = 10;
   } finally { Date.now = realNow; }
 })();
 
@@ -1033,79 +1002,6 @@ if (coApi) {
 })();
 
 
-// --- v0.6.17: floor restart gate (night-flap fix, live-found 14/15 dec) ---
-// After a plateau the bathroom is PROVEN at its floor; in December that floor
-// (61.6-62%) sits inside the 60-65 + delta band, so every 45-min pause ended in
-// a pointless drempel restart (45/45 flapping from 01:07 to 07:07). The Sturing
-// now remembers auto.vloer (bathroom % at the plateau stop); a drempel restart
-// requires new moisture (badkamer >= vloer + VLOER_MARGE) or no known floor yet
-// (backward compatible with v0.6.16 states without the vloer key).
-check(sturingN && sturingN.func.indexOf('var VLOER_MARGE = 2.0;') !== -1,
-  'Sturing must define the VLOER_MARGE floor margin (v0.6.17)');
-check(sturingN && sturingN.func.indexOf('auto.vloer = Number(BadkamerHum);') !== -1,
-  'Sturing must store the proven floor at the plateau stop (v0.6.17)');
-check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE') !== -1,
-  'Sturing must gate drempel restarts on new moisture above the floor (v0.6.17)');
-(function sturingSimFloor() {
-  const node = byId.get('9a43413efc876ad0');
-  if (!node) return;
-  let fn;
-  try { fn = new Function('global', 'msg', node.func + '\n'); }
-  catch (e) { check(false, 'Sturing does not parse (floor sim): ' + e.message); return; }
-  const store = {};
-  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
-  store['Climate.Humidity.Delta'] = 5;
-  store['Climate.Livingroom.Humidity'] = 56;
-  const realNow = Date.now;
-  let t = 0;
-  Date.now = () => t;
-  const MIN = 60 * 1000;
-  const run = (bad) => {
-    store['Climate.Bathroom.Humidity'] = bad;
-    const out = fn(g, {});
-    const red = /Reden: (\w+)/.exec(String(out[0].payload));
-    return { vent: out[1].payload, reden: red ? red[1] : null };
-  };
-  try {
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    t = 900 * MIN;
-    const r0 = run(61.6);
-    check(r0.vent === true && r0.reden === 'drempel',
-      'W5a a state without a known floor must still start via drempel (backward compat, vloer 0)');
-    let plateauT = 0;
-    for (let m = 910; m <= 1000 && !plateauT; m += 10) {
-      t = m * MIN;
-      const r = run(61.6);
-      if (r.vent === false && r.reden === 'plateau') plateauT = t;
-    }
-    check(!!plateauT && store['Climate.Ventilation.Auto'].vloer === 61.6,
-      'W5b the plateau at the floor must store auto.vloer = the bathroom %');
-    t = plateauT + 50 * MIN;
-    const r1 = run(61.6);
-    check(r1.vent === false && r1.reden === 'rust',
-      'W5c after a plateau a restart on the same floor must be rust, not drempel (night-flap regression)');
-    let flapped = false;
-    for (let m = 1; m <= 5; m++) {
-      t = plateauT + (50 + 45 * m) * MIN;
-      const r = run(61.6);
-      if (r.vent === true) flapped = true;
-    }
-    check(!flapped, 'W5d repeated runs at the stored floor must never flap again');
-    t = plateauT + 400 * MIN;
-    const r2 = run(64.5);
-    check(r2.vent === true && r2.reden === 'drempel',
-      'W6 new moisture at/above vloer + VLOER_MARGE must restart via drempel');
-    let plateau2 = 0;
-    for (let m = 10; m <= 120 && !plateau2; m += 10) {
-      t = plateauT + (400 + m) * MIN;
-      const r = run(62.0);
-      if (r.vent === false && r.reden === 'plateau') plateau2 = t;
-    }
-    check(!!plateau2 && store['Climate.Ventilation.Auto'].vloer === 62,
-      'W6b the next plateau must refresh auto.vloer to the new floor');
-  } finally { Date.now = realNow; }
-})();
-
 // --- v0.6.20: boot dead-node sweep (NR-Somfy v0.7.23/24 pattern) ---
 // The merge NEVER deletes local-only nodes, so the update UI retired in
 // v0.6.18/v0.6.19 kept rendering on instances that rode those releases
@@ -1492,100 +1388,34 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
     'v0.6.25: rejection summary must say the write was skipped');
 })();
 
-// v0.6.26: piek-duration guard (live-found 26 dec 2026). The piek branch (>= 65)
-// used to pin the fan on unconditionally; in saturated December weather (outdoor
-// 10.1 C / 97% RH, whole family home) the badkamer parked at 65.5-66.1% for 3+
-// hours while the fan made zero progress. The piek branch now honors the same
-// proven-useless rule as the sub-65 plateau: 45 min without meaningful decline
-// AND without an active rise (rate > MIN_DAAL = someone is showering) stops the
-// run as a piek-plateau, sets the floor (capped at TH_DIRECT so a normal shower
-// of 67+ always re-triggers), takes the 45-min pause, and a new piek requires
-// new moisture (vloer + VLOER_MARGE), exactly like the drempel branch.
-check(sturingN && sturingN.func.indexOf("Reden = 'piek-plateau'") !== -1,
-  'v0.6.26: Sturing must have the piek-plateau stop branch');
-check(sturingN && sturingN.func.indexOf('auto.vloer = Math.min(Number(BadkamerHum), TH_DIRECT);') !== -1,
-  'v0.6.26: the piek-plateau must cap the stored floor at TH_DIRECT (a normal shower always re-triggers)');
-check(sturingN && sturingN.func.indexOf('var stijgt = (rate !== null && rate > MIN_DAAL);') !== -1,
-  'v0.6.26: an active rise (shower) must be able to block the piek-plateau');
-(function sturingSimPiek() {
-  const node = byId.get('9a43413efc876ad0');
-  if (!node) return;
-  let fn;
-  try { fn = new Function('global', 'msg', node.func + '\n'); }
-  catch (e) { check(false, 'Sturing does not parse (piek sim): ' + e.message); return; }
-  const store = {};
-  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
-  store['Climate.Humidity.Delta'] = 5;
-  store['Climate.Livingroom.Humidity'] = 57;
-  const realNow = Date.now;
-  let t = 0;
-  Date.now = () => t;
-  const MIN = 60 * 1000;
-  const run = (bad) => {
-    store['Climate.Bathroom.Humidity'] = bad;
-    const out = fn(g, {});
-    return { vent: out[1].payload, payload: String(out[0].payload) };
-  };
-  const reden = (r) => (/Reden: ([\w-]+)/.exec(r.payload) || [])[1] || null;
-  try {
-    // P1: the live 26 dec case: a parked piek must stop as piek-plateau
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    t = 300 * MIN;
-    let r = run(65.5);
-    check(r.vent === true && reden(r) === 'piek', 'P0 a >= 65 park must still start via piek');
-    let stopT = 0;
-    const parked = [65.5, 65.6, 65.5, 65.7, 65.6, 65.6, 65.8, 65.7];
-    for (let idx = 0; idx < parked.length && !stopT; idx++) {
-      t = (310 + idx * 10) * MIN;
-      r = run(parked[idx]);
-      if (r.vent === false && reden(r) === 'piek-plateau') stopT = t;
-    }
-    check(!!stopT, 'P1 a parked piek (45 min, no decline, no rise) must stop as piek-plateau');
-    check(!!stopT && store['Climate.Ventilation.Auto'].pauseTot === stopT + 45 * MIN,
-      'P1b the piek-plateau must take the exact 45-min pause');
-    check(!!stopT && store['Climate.Ventilation.Auto'].vloer === 65,
-      'P1c the piek-plateau floor must be capped at TH_DIRECT (65), not the parked level');
-    // P2: no flap while >= 65 but below vloer + marge
-    t = stopT + 10 * MIN; r = run(65.9);
-    check(r.vent === false && reden(r) === 'pauze', 'P2 the pause must hold despite badkamer >= 65');
-    t = stopT + 50 * MIN; r = run(65.9);
-    check(r.vent === false && reden(r) === 'rust', 'P2b after the pause a 65-level park must stay off (no new moisture)');
-    // P3: a shower peak always breaks through
-    t = stopT + 55 * MIN; r = run(72);
-    check(r.vent === true && reden(r) === 'piek', 'P3 a shower peak (72) must break through the vloer gate');
-    check(store['Climate.Ventilation.Auto'].pauseTot === 0, 'P3b the shower peak must clear the pause');
-    // P4: an active rise (shower in progress) must never be stopped
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    t = 500 * MIN; r = run(65.2);
-    let stopped = false;
-    for (let m = 510; m <= 620; m += 10) {
-      t = m * MIN;
-      r = run(65.2 + (m - 500) * 2.0 / 60);   // +2.0 %/h: someone is showering
-      if (r.vent === false) stopped = true;
-    }
-    check(!stopped, 'P4 an active rise (+2 %/h) must keep the piek running (never stop mid-shower)');
-    check(reden(r) === 'piek', 'P4b the rising piek must still report piek');
-    // P5: a productively drying piek must keep running
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
-    t = 700 * MIN; r = run(68);
-    let dryStop = false;
-    for (let m = 710; m <= 800; m += 10) {
-      t = m * MIN;
-      r = run(68 - (m - 700) * 2.0 / 60);   // -2.0 %/h: productive drying
-      if (r.vent === false) dryStop = true;
-    }
-    check(!dryStop, 'P5 a 2 %/h drying piek must never piek-plateau (progress = keep going)');
-    // P6: the ratchet: after a piek-plateau only genuinely new moisture re-triggers
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 65 };
-    t = 900 * MIN; r = run(66.4);
-    check(r.vent === false && reden(r) === 'rust', 'P6 66.4 < vloer + marge must not start the piek');
-    t = 910 * MIN; r = run(67.2);
-    check(r.vent === true && reden(r) === 'piek', 'P6b genuine new moisture (67.2 >= vloer + 2) must re-trigger the piek');
-  } finally { Date.now = realNow; }
+// v0.6.28: the delta-only controller replaces the piek/drempel/vloer regime.
+// Structure pins: the 5-minute tick inject (so the cap and the re-arm evaluate
+// without waiting for a sensor change), the 60-minute cap, the 90-minute
+// sensor window, and the re-arm margin START - 2 (no cycling at the hover).
+check(sturingN && sturingN.func.indexOf('var MAX_MINUTEN = 60;') !== -1,
+  'v0.6.28: Sturing must define the 60-minute run cap');
+check(sturingN && sturingN.func.indexOf('var MAX_LEEFTIJD = 90 * 60 * 1000;') !== -1,
+  'v0.6.28: Sturing must keep the 90-min sensor freshness window');
+check(sturingN && sturingN.func.indexOf('delta < START - 2') !== -1,
+  'v0.6.28: the re-arm must dip below trigger - 2 (8 at trigger 10, no cycling at the hover)');
+check(sturingN && sturingN.func.indexOf('var STOP = START / 2;') !== -1,
+  'v0.6.28: the stop line must be half the trigger');
+(function v0628tick() {
+  const inj = byId.get('vent_tick_5min');
+  check(!!inj && inj.type === 'inject', 'v0.6.28: the 5-minute Sturing tick inject must exist');
+  check(!!inj && inj.repeat === '300' && inj.once === true,
+    'v0.6.28: the tick must repeat every 300 s and fire once at boot');
+  check(!!inj && (inj.wires[0] || []).indexOf('9a43413efc876ad0') !== -1,
+    'v0.6.28: the tick must feed the Sturing func');
+  check(!!inj && inj.props && inj.props[0] && inj.props[0].vt === 'date',
+    'v0.6.28: the tick payload must be a date (never a cmd string)');
 })();
 
-// v0.6.27: vloer undercut reset + sensor validity.
-(function v0627() {
+// v0.6.27 heritage (stamps) + v0.6.28 delta sensor gating and the measured
+// 25 Dec shower-cluster replay (deltas recorded via the HA recorder; they
+// include the old machine suppressing the first shower, so the unsuppressed
+// re-arm margin is ~1 point thinner than pinned here).
+(function v0628sensors() {
   const badCh = byId.get('17900b825d9a34b1');
   const woonCh = byId.get('ee76dc428d7e1579');
   const stamp = JSON.stringify({ t: 'set', p: '#:(file)::Climate.Bathroom.Humidity_ts', pt: 'global', to: '$millis()', tot: 'jsonata' });
@@ -1597,101 +1427,120 @@ check(sturingN && sturingN.func.indexOf('var stijgt = (rate !== null && rate > M
   check(!!woonCh && woonCh.type === 'change' && woonCh.rules.length === 2 &&
         JSON.stringify(woonCh.rules[1]) === stampW,
     'v0.6.27: the woonkamer change node must carry the _ts stamp too');
-  check(sturingN && sturingN.func.indexOf('var SENSOR_MAX_LEEFTIJD = 90 * 60 * 1000;') !== -1,
-    'v0.6.27: Sturing must define the 90-min sensor freshness window');
-  check(sturingN && sturingN.func.indexOf('BadkamerHum < auto.vloer - VLOER_MARGE') !== -1,
-    'v0.6.27: Sturing must have the vloer undercut reset guard');
-  check(sturingN && sturingN.func.indexOf("Reden = 'sensor'") !== -1 &&
-        sturingN.func.indexOf('woonGeldig && DeltaHum > HumidityDelta') !== -1,
-    'v0.6.27: frozen sensors must block starts (Reden sensor) and the drempel must require a valid woonkamer');
+  check(sturingN && sturingN.func.indexOf("Reden = 'sensor'") !== -1,
+    'v0.6.28: a stale/zero sensor must surface as Reden sensor');
+  check(sturingN && sturingN.func.indexOf('geldig(BadkamerHum') !== -1 &&
+        sturingN.func.indexOf('geldig(WoonkamerHum') !== -1,
+    'v0.6.28: BOTH sensors must gate the machine (the delta is only as good as its weakest sensor)');
 
-  const node27 = byId.get('9a43413efc876ad0');
-  if (!node27) return;
+  const node = byId.get('9a43413efc876ad0');
+  if (!node) return;
   let fn;
-  try { fn = new Function('global', 'msg', 'node', node27.func + '\n'); }
-  catch (e) { check(false, 'Sturing does not parse (v0.6.27 sim): ' + e.message); return; }
+  try { fn = new Function('global', 'msg', node.func + '\n'); }
+  catch (e) { check(false, 'Sturing does not parse (v0.6.28 sim): ' + e.message); return; }
   const store = {};
   const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
-  store['Climate.Humidity.Delta'] = 5;
+  store['Climate.Humidity.Delta'] = 10;
+  store['Climate.Livingroom.Humidity'] = 55;
   const realNow = Date.now;
   let t = 1797400000000;
   Date.now = () => t;
   const MIN = 60 * 1000;
-  let warns = 0;
-  const nodeMock = { warn: () => { warns++; } };
-  const run = (bad, woon) => {
+  const fresh = () => { store['Climate.Bathroom.Humidity_ts'] = t - 5 * MIN; store['Climate.Livingroom.Humidity_ts'] = t - 5 * MIN; };
+  const run = (bad, woon, staleBad, staleWoon) => {
+    fresh();
     store['Climate.Bathroom.Humidity'] = bad;
+    if (staleBad) store['Climate.Bathroom.Humidity_ts'] = t - staleBad * MIN;
+    if (staleWoon) store['Climate.Livingroom.Humidity_ts'] = t - staleWoon * MIN;
     if (woon !== undefined) store['Climate.Livingroom.Humidity'] = woon;
-    const out = fn(g, {}, nodeMock);
+    const out = fn(g, {});
     const red = /Reden: ([\w-]+)/.exec(String(out[0].payload));
     return { vent: out[1].payload, reden: red ? red[1] : null };
   };
-  const fresh = () => { store['Climate.Bathroom.Humidity_ts'] = t - 5 * MIN; store['Climate.Livingroom.Humidity_ts'] = t - 5 * MIN; };
   try {
-    // V1 vloer undercut: weather shifted, bathroom dried below vloer - marge
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 65 };
-    store['Climate.Livingroom.Humidity'] = 55;
+    // E1 a frozen badkamer blocks a start
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
     fresh();
-    let r = run(62);
-    check(store['Climate.Ventilation.Auto'].vloer === 0,
-      'V1 a stale vloer 65 must be reset by a 62% bathroom (disproven floor)');
-    check(r.vent === true && r.reden === 'drempel',
-      'V1b after the reset a legitimate drempel must fire in the same evaluation (no stale mute)');
-    // V2 the Dec 15 boundary: vloer 61.6, bathroom 60.6/60.0 -> held, no reset
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 61.6 };
-    r = run(60.6);
-    check(store['Climate.Ventilation.Auto'].vloer === 61.6 && r.vent === false && r.reden === 'rust',
-      'V2 the Dec 15 night-flap case must stay held (60.6 within vloer 61.6 - marge: no reset, no flap)');
-    r = run(60.0);
-    check(store['Climate.Ventilation.Auto'].vloer === 61.6 && r.vent === false,
-      'V2b the boundary 60.0 = vloer - 1.6 must also hold (reset needs < vloer - 2)');
-    // V3 mid-run undercut must not reset (only applies while off)
-    t = 1797400000000 + 60 * MIN;
-    store['Climate.Ventilation.Auto'] = { aan: true, sinds: t - 30 * MIN, log: [], pauseTot: 0, vloer: 65 };
+    let r = run(67, 55, 120);   // badkamer frozen 2 h
+
+    check(r.vent === false && r.reden === 'sensor', 'E1 a frozen badkamer must block the start (sensor)');
+    // E2 a frozen woonkamer blocks too (both sensors are load-bearing now)
     fresh();
-    r = run(60, 55);
-    check(store['Climate.Ventilation.Auto'].vloer === 65 && r.vent === true && r.reden === 'drogen',
-      'V3 a running pass through vloer - marge must not reset the vloer (only off-state resets)');
-    // V4 stale badkamer blocks new starts, Reden sensor, throttled warn
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
-    store['Climate.Bathroom.Humidity_ts'] = t - 120 * MIN;   // 2 h old
-    r = run(66);
-    check(r.vent === false && r.reden === 'sensor', 'V4 a frozen badkamer sensor (2 h) must block a new piek (sensor)');
-    check(warns === 1, 'V4b the first blocked start must warn exactly once');
-    t += 5 * MIN; r = run(66);
-    check(warns === 1 && r.reden === 'sensor', 'V5 the warn must be throttled (no second warn within 30 min)');
-    t += 35 * MIN; r = run(66);
-    check(warns === 2, 'V5b after 30+ min the staleness warn must repeat');
-    // V6 a sensor dying MID-run: the run self-stops via the plateau path
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
-    t = 1797400000000 + 200 * MIN;
+    r = run(67, 55, 0, 120);   // woonkamer frozen 2 h
+
+    check(r.vent === false && r.reden === 'sensor', 'E2 a frozen woonkamer must block the start too (sensor)');
+    // E3 a sensor dying mid-run stops the run
     fresh();
-    r = run(66);
-    let stopT = 0;
-    for (let m = 210; m <= 280 && !stopT; m += 10) {
-      t = 1797400000000 + m * MIN;
-      if (m >= 260) store['Climate.Bathroom.Humidity_ts'] = t - 95 * MIN;   // battery dies at ~60 min in
-      r = run(66);
-      if (r.vent === false && r.reden === 'piek-plateau') stopT = m;
-    }
-    check(!!stopT, 'V6 a run whose sensor dies mid-flight must still self-stop (frozen values flatten the daal rate)');
-    // V7 stale woonkamer blocks ONLY drempel; piek still fires
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
-    t = 1797400000000 + 400 * MIN;
-    store['Climate.Bathroom.Humidity_ts'] = t - 5 * MIN;
-    store['Climate.Livingroom.Humidity_ts'] = t - 120 * MIN;   // woonkamer frozen
-    r = run(62, 55);
-    check(r.vent === false && r.reden === 'rust', 'V7 a stale woonkamer must block the drempel (delta unreliable)');
-    r = run(66, 55);
-    check(r.vent === true && r.reden === 'piek', 'V7b a valid badkamer must still piek with a stale woonkamer');
-    // V8 legacy: no stamps at all = valid (the ride has no start gap)
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    t += 10 * MIN; r = run(67, 55);
+    check(r.vent === true && r.reden === 'douche', 'E3a a valid shower must start the run');
+    t += 30 * MIN;
+    r = run(64, 55, 95);   // battery dies mid-run
+
+    check(r.vent === false && r.reden === 'sensor', 'E3b a mid-run sensor death must stop the run (sensor)');
+    check(store['Climate.Ventilation.Auto'].aan === false, 'E3c the sensor stop must clear aan');
+    // E4 a zero reading is a dead sensor, not a delta
+    fresh();
+    r = run(0, 55);
+    check(r.vent === false && r.reden === 'sensor', 'E4 a zero humidity must read as a dead sensor (sensor)');
+    // E5 legacy: no stamps at all = valid (the ride has no start gap)
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    fresh();
+    store['Climate.Bathroom.Humidity'] = 67;
     delete store['Climate.Bathroom.Humidity_ts'];
     delete store['Climate.Livingroom.Humidity_ts'];
-    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
-    r = run(62, 55);
-    check(r.vent === true && r.reden === 'drempel', 'V8 a legacy state without _ts stamps must stay valid (no start gap after the ride)');
+    const outL = fn(g, {});
+    const redL = /Reden: ([\w-]+)/.exec(String(outL[0].payload));
+    r = { vent: outL[1].payload, reden: redL ? redL[1] : null };
+    check(r.vent === true && r.reden === 'douche', 'E5 a legacy state without _ts stamps must stay valid (no start gap after the ride)');
+    // E6 the state must be exactly {aan, sinds, scherp}
+    const keys = Object.keys(store['Climate.Ventilation.Auto']).sort().join(',');
+    check(keys === 'aan,scherp,sinds', 'E6 the state must be exactly {aan, sinds, scherp} (got ' + keys + ')');
+    // E7 an inherited pre-ride run self-stops at the first tick (migration safety)
+    fresh();
+    store['Climate.Ventilation.Auto'] = { aan: true, sinds: t - 3 * 60 * MIN, log: [], pauseTot: 0, vloer: 61.6 };
+    r = run(66, 59);
+    check(r.vent === false && r.reden === 'maxtijd', 'E7 an inherited run with an old sinds must self-stop at the first tick (maxtijd)');
+    // E8 the Dec 25 shower-cluster replay: measured Shelly pairs, 11:57 = t0.
+    // Old regime: machine started 11:57 and ran 7 h straight. Delta regime:
+    // no start until the shower crosses, cap-stop, re-arm during the dip,
+    // second shower re-triggered, capped again, quiet evening.
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, scherp: true };
+    const pts = [
+      [0, 7.6], [6, 8.7], [13, 9.8], [20, 9.8],
+      [27, 11.0], [34, 12.0], [48, 10.0], [56, 9.9],
+      [70, 8.9], [86, 7.8], [88, 7.8],
+      [123, 6.8], [161, 7.8], [166, 11.3],
+      [171, 13.4], [177, 15.7], [197, 14.6],
+      [207, 12.5], [217, 11.5], [230, 9.4],
+      [249, 8.4], [275, 8.4], [286, 6.9],
+      [323, 5.8], [376, 4.8], [406, 4.5],
+    ];
+    const events = [];
+    for (const [m, d] of pts) {
+      t = 1797400000000 + m * MIN;
+      r = run(50 + d, 50);
+      if (r.vent === true) events.push(m + ':on:' + r.reden);
+      else if (r.reden === 'maxtijd') events.push(m + ':maxtijd');
+    }
+    const starts = events.filter(e => e.endsWith(':on:douche')).map(e => parseInt(e));
+    const caps = events.filter(e => e.includes(':maxtijd')).map(e => parseInt(e));
+    check(!events.some(e => e.startsWith('0:on')), 'R1 the 11:57 park (delta 7.6, bad 65.6) must NOT start (the old regime did)');
+    check(starts.length === 2 && starts[0] === 27,
+      'R2 the first shower must start exactly at the delta-11 crossing (12:25; got ' + JSON.stringify(starts) + ')');
+    check(caps.length === 2 && caps[0] === 88,
+      'R3 the first run must cap at the 60-min tick 13:25 (got ' + JSON.stringify(caps) + ')');
+    check(starts[1] === 166,
+      'R4 the 14:43 shower must re-trigger after the re-arm dip (the shower-cluster case; got ' + JSON.stringify(starts) + ')');
+    check(caps[1] === 230, 'R5 the second run must cap at 15:47 (tick past 60 min)');
+    let anyOn = false;
+    for (const [m, d] of pts) {
+      if (m > 230) { t = 1797400000000 + m * MIN; const rr = run(50 + d, 50); if (rr.vent === true) anyOn = true; }
+    }
+    check(!anyOn, 'R6 the evening after the second cap must stay off (no third start without a shower)');
   } finally { Date.now = realNow; }
 })();
+
 
 })();
 
