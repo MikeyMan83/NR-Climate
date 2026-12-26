@@ -1,3 +1,15 @@
+## [0.6.27] - 2026-12-26
+
+### Changed
+
+- **Vloer-onderuit-reset: een bewezen vloer uit vochtig weer vervalt zodra die weerlegd wordt.** Naar de logicareview-ronde (Claude-review op de v0.6.26-oplevering): `auto.vloer` werd alléén bij plateau-stops geschreven en verliep NOOIT, dus een vloer die in vochtig decemberweer bewezen was (bv. 65 uit een piek-plateau) bleef na een weersomslag legitieme drempel-runs op 62-64 blokkeren totdat er toevallig een nieuw plateau kwam. Nieuwe regel: zolang de machine UIT is en de badkamer DROGER wordt dan vloer - VLOER_MARGE, is de vloer weerlegd (het klimaat is veranderd) en vervalt hij naar 0; dezelfde evaluatie kan dan direct legitiem drempelen. Grens pinned in de harness: de v0.6.17-nachtflap-case (15 dec, badkamer 60,6/60,0 tegen vloer 61,6) blijft GEEN reset geven en houdt de gate vast; mid-run passeren onder de vloer reset nooit (alleen de uit-stand).
+- **Sensorvaliditeit: een lege Shelly-batterij is stilte, geen nul - en stilte was onzichtbaar.** De enige nul-check (BadkamerHum || 0) miste het echte faalscenario: een dode sensor bevriest de global op de LAATSTE waarde, waarna de machine urenlang op spoken draaide (of juist nooit startte). De twee humidity change-nodes (badkamer 17900b825d9a34b1, woonkamer ee76dc428d7e1579) stempelen nu `Climate.*.Humidity_ts` (`$millis()` via jsonata) bij ELKE MQTT-report (Shelly HT rapporteert uurlijks + bij wijziging). De Sturing rekent geldigheid uit over een 90-min-venster (uurlijkse report + marge): een bevroren badkamersensor blokkeert NIEUWE AUTO-starts (redenen "sensor" + `node.warn`, max 1x per 30 min gedrosseld), een lopende run stopt vanzelf via het plateau-pad (bevroren waarde = vlak daaltempo), een bevroren woonkamer blokkeert alléén de drempel-tak (piek blijft mogelijk: badkamer-only beslist), en een legacy state zónder stempels geldt als geldig zodat de rit géén startgat heeft. NaN/geldige-waarde-checks zitten in dezelfde geldigheidsberekening.
+- clu0002 boot marker 0.6.26 -> 0.6.27; version.json 0.6.26 -> 0.6.27; clu-bootstrap.json alleen clu0002 mee-ge-bumpd (25 knopen). totalNodes 139 / tabNodes 137 ongewijzigd.
+
+### Verified
+
+- test/harness.js 473 -> 491 checks: nieuwe v0.6.27-sectie met 5 structuurpins (change-node-regels byte-exact incl. de nieuwe _ts-stempel, SENSOR_MAX_LEEFTIJD, onderuit-guard, Reden "sensor", woonGeldig-drempel-gate) + 13 gedragsfixtures van de ECHTE func: vloer 65 gereset door 62% + directe drempel in dezelfde evaluatie, de Dec-15-grens (60,6 en 60,0 tegen vloer 61,6) houdt stand, mid-run geen reset, bevroren badkamer (2 u) blokkeert de piek met exact 1 warn, warndrossel 30 min (geen 2e warn, daarna wel), mid-run sensordood stopt alsnog vanzelf via piek-plateau, bevroren woonkamer blokkeert alleen drempel (piek blijft), legacy zónder stempels blijft geldig. Alle 473 bestaande checks onaangeroerd groen; de bestaande sims draaien impliciet op de legacy-geldigheid. Migration-sim 35/35 ongewijzigd.
+
 ## [0.6.26] - 2026-12-26
 
 ### Changed

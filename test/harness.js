@@ -65,6 +65,15 @@
  * without an active rise (a shower's rise blocks the stop); the stored floor
  * is capped at TH_DIRECT so a normal shower (67+) always re-triggers, and a
  * new piek needs new moisture (vloer + VLOER_MARGE) like the drempel branch.
+ * v0.6.27: also asserts the vloer undercut reset (a floor from damp weather
+ * expires as soon as the bathroom, machine off, dries below vloer - marge:
+ * the climate changed, stale floors must not mute legitimate drempel runs;
+ * the Dec 15 night-flap case stays held at 60.6 vs vloer 61.6) and sensor
+ * validity (the change nodes stamp _ts per MQTT report; a frozen sensor
+ * older than 90 min blocks NEW AUTO starts with Reden "sensor" + a throttled
+ * node.warn, a running run self-stops via the plateau path, stale woonkamer
+ * blocks only the drempel branch, and missing stamps stay valid = the ride
+ * has no start gap).
  */
 const fs = require('fs');
 const path = require('path');
@@ -72,7 +81,7 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 139,               // v0.6.26: piek-duration guard (parked >= 65 piek run stops as piek-plateau, floor capped at TH_DIRECT); v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  totalNodes: 139,               // v0.6.27: vloer undercut reset + sensor validity stamps (v0.6.26: piek-duration guard (parked >= 65 piek run stops as piek-plateau, floor capped at TH_DIRECT); v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
   tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
@@ -1572,6 +1581,115 @@ check(sturingN && sturingN.func.indexOf('var stijgt = (rate !== null && rate > M
     check(r.vent === false && reden(r) === 'rust', 'P6 66.4 < vloer + marge must not start the piek');
     t = 910 * MIN; r = run(67.2);
     check(r.vent === true && reden(r) === 'piek', 'P6b genuine new moisture (67.2 >= vloer + 2) must re-trigger the piek');
+  } finally { Date.now = realNow; }
+})();
+
+// v0.6.27: vloer undercut reset + sensor validity.
+(function v0627() {
+  const badCh = byId.get('17900b825d9a34b1');
+  const woonCh = byId.get('ee76dc428d7e1579');
+  const stamp = JSON.stringify({ t: 'set', p: '#:(file)::Climate.Bathroom.Humidity_ts', pt: 'global', to: '$millis()', tot: 'jsonata' });
+  const stampW = JSON.stringify({ t: 'set', p: '#:(file)::Climate.Livingroom.Humidity_ts', pt: 'global', to: '$millis()', tot: 'jsonata' });
+  check(!!badCh && badCh.type === 'change' && badCh.rules.length === 2 &&
+        JSON.stringify(badCh.rules[0]) === JSON.stringify({ t: 'set', p: '#:(file)::Climate.Bathroom.Humidity', pt: 'global', to: 'payload.rh', tot: 'msg' }) &&
+        JSON.stringify(badCh.rules[1]) === stamp,
+    'v0.6.27: the badkamer change node must keep the humidity rule and add the _ts stamp');
+  check(!!woonCh && woonCh.type === 'change' && woonCh.rules.length === 2 &&
+        JSON.stringify(woonCh.rules[1]) === stampW,
+    'v0.6.27: the woonkamer change node must carry the _ts stamp too');
+  check(sturingN && sturingN.func.indexOf('var SENSOR_MAX_LEEFTIJD = 90 * 60 * 1000;') !== -1,
+    'v0.6.27: Sturing must define the 90-min sensor freshness window');
+  check(sturingN && sturingN.func.indexOf('BadkamerHum < auto.vloer - VLOER_MARGE') !== -1,
+    'v0.6.27: Sturing must have the vloer undercut reset guard');
+  check(sturingN && sturingN.func.indexOf("Reden = 'sensor'") !== -1 &&
+        sturingN.func.indexOf('woonGeldig && DeltaHum > HumidityDelta') !== -1,
+    'v0.6.27: frozen sensors must block starts (Reden sensor) and the drempel must require a valid woonkamer');
+
+  const node27 = byId.get('9a43413efc876ad0');
+  if (!node27) return;
+  let fn;
+  try { fn = new Function('global', 'msg', 'node', node27.func + '\n'); }
+  catch (e) { check(false, 'Sturing does not parse (v0.6.27 sim): ' + e.message); return; }
+  const store = {};
+  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
+  store['Climate.Humidity.Delta'] = 5;
+  const realNow = Date.now;
+  let t = 1797400000000;
+  Date.now = () => t;
+  const MIN = 60 * 1000;
+  let warns = 0;
+  const nodeMock = { warn: () => { warns++; } };
+  const run = (bad, woon) => {
+    store['Climate.Bathroom.Humidity'] = bad;
+    if (woon !== undefined) store['Climate.Livingroom.Humidity'] = woon;
+    const out = fn(g, {}, nodeMock);
+    const red = /Reden: ([\w-]+)/.exec(String(out[0].payload));
+    return { vent: out[1].payload, reden: red ? red[1] : null };
+  };
+  const fresh = () => { store['Climate.Bathroom.Humidity_ts'] = t - 5 * MIN; store['Climate.Livingroom.Humidity_ts'] = t - 5 * MIN; };
+  try {
+    // V1 vloer undercut: weather shifted, bathroom dried below vloer - marge
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 65 };
+    store['Climate.Livingroom.Humidity'] = 55;
+    fresh();
+    let r = run(62);
+    check(store['Climate.Ventilation.Auto'].vloer === 0,
+      'V1 a stale vloer 65 must be reset by a 62% bathroom (disproven floor)');
+    check(r.vent === true && r.reden === 'drempel',
+      'V1b after the reset a legitimate drempel must fire in the same evaluation (no stale mute)');
+    // V2 the Dec 15 boundary: vloer 61.6, bathroom 60.6/60.0 -> held, no reset
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 61.6 };
+    r = run(60.6);
+    check(store['Climate.Ventilation.Auto'].vloer === 61.6 && r.vent === false && r.reden === 'rust',
+      'V2 the Dec 15 night-flap case must stay held (60.6 within vloer 61.6 - marge: no reset, no flap)');
+    r = run(60.0);
+    check(store['Climate.Ventilation.Auto'].vloer === 61.6 && r.vent === false,
+      'V2b the boundary 60.0 = vloer - 1.6 must also hold (reset needs < vloer - 2)');
+    // V3 mid-run undercut must not reset (only applies while off)
+    t = 1797400000000 + 60 * MIN;
+    store['Climate.Ventilation.Auto'] = { aan: true, sinds: t - 30 * MIN, log: [], pauseTot: 0, vloer: 65 };
+    fresh();
+    r = run(60, 55);
+    check(store['Climate.Ventilation.Auto'].vloer === 65 && r.vent === true && r.reden === 'drogen',
+      'V3 a running pass through vloer - marge must not reset the vloer (only off-state resets)');
+    // V4 stale badkamer blocks new starts, Reden sensor, throttled warn
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
+    store['Climate.Bathroom.Humidity_ts'] = t - 120 * MIN;   // 2 h old
+    r = run(66);
+    check(r.vent === false && r.reden === 'sensor', 'V4 a frozen badkamer sensor (2 h) must block a new piek (sensor)');
+    check(warns === 1, 'V4b the first blocked start must warn exactly once');
+    t += 5 * MIN; r = run(66);
+    check(warns === 1 && r.reden === 'sensor', 'V5 the warn must be throttled (no second warn within 30 min)');
+    t += 35 * MIN; r = run(66);
+    check(warns === 2, 'V5b after 30+ min the staleness warn must repeat');
+    // V6 a sensor dying MID-run: the run self-stops via the plateau path
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
+    t = 1797400000000 + 200 * MIN;
+    fresh();
+    r = run(66);
+    let stopT = 0;
+    for (let m = 210; m <= 280 && !stopT; m += 10) {
+      t = 1797400000000 + m * MIN;
+      if (m >= 260) store['Climate.Bathroom.Humidity_ts'] = t - 95 * MIN;   // battery dies at ~60 min in
+      r = run(66);
+      if (r.vent === false && r.reden === 'piek-plateau') stopT = m;
+    }
+    check(!!stopT, 'V6 a run whose sensor dies mid-flight must still self-stop (frozen values flatten the daal rate)');
+    // V7 stale woonkamer blocks ONLY drempel; piek still fires
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
+    t = 1797400000000 + 400 * MIN;
+    store['Climate.Bathroom.Humidity_ts'] = t - 5 * MIN;
+    store['Climate.Livingroom.Humidity_ts'] = t - 120 * MIN;   // woonkamer frozen
+    r = run(62, 55);
+    check(r.vent === false && r.reden === 'rust', 'V7 a stale woonkamer must block the drempel (delta unreliable)');
+    r = run(66, 55);
+    check(r.vent === true && r.reden === 'piek', 'V7b a valid badkamer must still piek with a stale woonkamer');
+    // V8 legacy: no stamps at all = valid (the ride has no start gap)
+    delete store['Climate.Bathroom.Humidity_ts'];
+    delete store['Climate.Livingroom.Humidity_ts'];
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 0 };
+    r = run(62, 55);
+    check(r.vent === true && r.reden === 'drempel', 'V8 a legacy state without _ts stamps must stay valid (no start gap after the ride)');
   } finally { Date.now = realNow; }
 })();
 
