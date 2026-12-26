@@ -1,3 +1,15 @@
+## [0.6.26] - 2026-12-26
+
+### Changed
+
+- **Piek-waker: een geparkeerde piek-run (>= 65) zonder vooruitgang is bewezen zinloos en stopt nu vanzelf.** Live-bevinding 26 dec (07:11): in verzadigd decemberweer (buitens 10,1 °C / 97% RV, gezin thuis, het hele huis op 57-66%) kroop de badkamer 's nachts zonder enige douche naar 65,5% en de piek-tak startte om 04:02 — om vervolgens 3+ uur onbeweeglijk op 65,5-66,1% te blijven staan. De oude code hield de piek ONVOORWAARDELIJK aan zolang badkamer >= 65 (aanname: ">= 65 betekent een actieve douche"), en het plateau-/daal-uitcheckpad gold alleen ónder 65 — er was dus géén uitweg. Nieuwe regel in de Sturing-ventilatie-functie: na 45 min piek-run zonder betekenisvolle daling (rate > -MIN_DAAL) ÉN zonder actieve stijging (rate <= MIN_DAAL; een douche die nog vocht toevoert blokkeert de stop) -> piek-plateau-stop: ventiel uit, redenen "piek-plateau", 45 min AUTO-pauze, en de vloer wordt vastgelegd op min(badkamer, TH_DIRECT) — geplafond op 65, zodat een gewone douche (piek 67+) altijd en direct hertriggert. De piek-tak krijgt dezelfde vloer-gate als de drempel-tak (herstart pas bij badkamer >= vloer + VLOER_MARGE): boven 65 maar zonder nieuw vocht blijft het ventiel dus uit ('pauze'/'rust'). Filosofie identiek aan de v0.6.17-vloer-gate: nooit draaien op een bewezen niveau waar het huis niet droger kan.
+- Grensgevallen bewust meegenomen: een langzame huis-kruip (bv. +0,2 %/u) telt als geparkeerd (stop, vloer 65) en hertriggert pas bij nieuw vocht >= vloer + 2; een echte stijging (>= 1,0 %/u = actieve vochtbron) blokkeert de stop volledig; een productief drogende piek (-2 %/u) draait gewoon door; rate null (te weinig meetpunten) stopt nooit. AUTO stuurt nog steeds nooit het hoog-relais (ongewijzigd). Alle bestaande contracts onaangeroat: drempel/doel/plateau/vloer-logica, MANUAL-prioriteit, de zes outputs, de payload-velden.
+- clu0002 boot marker 0.6.25 -> 0.6.26; version.json 0.6.25 -> 0.6.26; clu-bootstrap.json alleen clu0002 mee-ge-bumpd (25 knopen; de Sturing-node zit niet in de bootstrap). totalNodes 139 / tabNodes 137 ongewijzigd. README catch-up: de 0.6.22-0.6.25-rondes hadden de harness-count-regel (stond nog op 405/405) en de eigen test-sectie-zinnen niet meegenomen; nu volledig bijgewerkt.
+
+### Verified
+
+- test/harness.js 457 -> 473 checks: nieuwe v0.6.26-sectie met 3 structuurpins (piek-plateau-tak, vloer-plafond op TH_DIRECT, stijgt-blokkade) + gedragssim van de ECHTE Sturing-func tegen 8 fixtures: de live 26-dec-case (geparkeerde piek stopt als piek-plateau met exact 45-min-pauze en vloer 65), geen flap boven 65 zonder nieuw vocht (pauze én rust), douche-doorbraak op 72 met pauze-klaarzetting, actieve stijging (+2 %/u) houdt de piek aan, productieve droging (-2 %/u) draait door, en de rakel: 66,4 < vloer+marge start niet, 67,2 wel. Alle 457 bestaande checks onaangeroerd groen. Migration-sim 35/35 ongewijzigd.
+
 ## [0.6.25] - 2026-12-16
 
 ### Hardened

@@ -59,6 +59,12 @@
  * live flows wires into it; a still-fed candidate is KEPT, recorded in the
  * marker (kept + feeder ids) and reported via toast + node.warn so a next
  * release can pin the feeder(s).
+ * v0.6.26: also asserts the piek-duration guard: a parked >= 65 piek run
+ * (live-found 26 dec: 3 h without a single point of progress in saturated
+ * December weather) stops as a piek-plateau after 45 min without decline and
+ * without an active rise (a shower's rise blocks the stop); the stored floor
+ * is capped at TH_DIRECT so a normal shower (67+) always re-triggers, and a
+ * new piek needs new moisture (vloer + VLOER_MARGE) like the drempel branch.
  */
 const fs = require('fs');
 const path = require('path');
@@ -66,7 +72,7 @@ const path = require('path');
 const CFG = {
   harnessName: 'ClimateNR harness',
   tabFile: 'climate-tab.json',
-  totalNodes: 139,               // v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
+  totalNodes: 139,               // v0.6.26: piek-duration guard (parked >= 65 piek run stops as piek-plateau, floor capped at TH_DIRECT); v0.6.25: writer plausibility gate (rejects off-day results, keeps the previous globals); v0.6.24: NOAA-writer day-fix (ceil -> round; dimmer stuck in the night branch); v0.6.23: OWM trigger inject revives the dormant OpenWeatherMap cluster (v0.6.22 added the sun-times inject; v0.6.20 the sweep pair; v0.6.19 retired the update/status UI, v0.6.18 the shared check button)
   tabNodes: 137,               // flow nodes with z == tabId (ui_groups have no z)
   tabId: '4158a6db1a01f479',
   tabLabel: 'Climate',
@@ -1475,6 +1481,98 @@ check(sturingN && sturingN.func.indexOf('BadkamerHum >= auto.vloer + VLOER_MARGE
     'v0.6.25: rejection must warn exactly once (implausible)');
   check(rBug && typeof rBug.payload === 'string' && rBug.payload.indexOf('SKIPPED') !== -1,
     'v0.6.25: rejection summary must say the write was skipped');
+})();
+
+// v0.6.26: piek-duration guard (live-found 26 dec 2026). The piek branch (>= 65)
+// used to pin the fan on unconditionally; in saturated December weather (outdoor
+// 10.1 C / 97% RH, whole family home) the badkamer parked at 65.5-66.1% for 3+
+// hours while the fan made zero progress. The piek branch now honors the same
+// proven-useless rule as the sub-65 plateau: 45 min without meaningful decline
+// AND without an active rise (rate > MIN_DAAL = someone is showering) stops the
+// run as a piek-plateau, sets the floor (capped at TH_DIRECT so a normal shower
+// of 67+ always re-triggers), takes the 45-min pause, and a new piek requires
+// new moisture (vloer + VLOER_MARGE), exactly like the drempel branch.
+check(sturingN && sturingN.func.indexOf("Reden = 'piek-plateau'") !== -1,
+  'v0.6.26: Sturing must have the piek-plateau stop branch');
+check(sturingN && sturingN.func.indexOf('auto.vloer = Math.min(Number(BadkamerHum), TH_DIRECT);') !== -1,
+  'v0.6.26: the piek-plateau must cap the stored floor at TH_DIRECT (a normal shower always re-triggers)');
+check(sturingN && sturingN.func.indexOf('var stijgt = (rate !== null && rate > MIN_DAAL);') !== -1,
+  'v0.6.26: an active rise (shower) must be able to block the piek-plateau');
+(function sturingSimPiek() {
+  const node = byId.get('9a43413efc876ad0');
+  if (!node) return;
+  let fn;
+  try { fn = new Function('global', 'msg', node.func + '\n'); }
+  catch (e) { check(false, 'Sturing does not parse (piek sim): ' + e.message); return; }
+  const store = {};
+  const g = { get: (k) => store[k], set: (k, v) => { store[k] = v; } };
+  store['Climate.Humidity.Delta'] = 5;
+  store['Climate.Livingroom.Humidity'] = 57;
+  const realNow = Date.now;
+  let t = 0;
+  Date.now = () => t;
+  const MIN = 60 * 1000;
+  const run = (bad) => {
+    store['Climate.Bathroom.Humidity'] = bad;
+    const out = fn(g, {});
+    return { vent: out[1].payload, payload: String(out[0].payload) };
+  };
+  const reden = (r) => (/Reden: ([\w-]+)/.exec(r.payload) || [])[1] || null;
+  try {
+    // P1: the live 26 dec case: a parked piek must stop as piek-plateau
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    t = 300 * MIN;
+    let r = run(65.5);
+    check(r.vent === true && reden(r) === 'piek', 'P0 a >= 65 park must still start via piek');
+    let stopT = 0;
+    const parked = [65.5, 65.6, 65.5, 65.7, 65.6, 65.6, 65.8, 65.7];
+    for (let idx = 0; idx < parked.length && !stopT; idx++) {
+      t = (310 + idx * 10) * MIN;
+      r = run(parked[idx]);
+      if (r.vent === false && reden(r) === 'piek-plateau') stopT = t;
+    }
+    check(!!stopT, 'P1 a parked piek (45 min, no decline, no rise) must stop as piek-plateau');
+    check(!!stopT && store['Climate.Ventilation.Auto'].pauseTot === stopT + 45 * MIN,
+      'P1b the piek-plateau must take the exact 45-min pause');
+    check(!!stopT && store['Climate.Ventilation.Auto'].vloer === 65,
+      'P1c the piek-plateau floor must be capped at TH_DIRECT (65), not the parked level');
+    // P2: no flap while >= 65 but below vloer + marge
+    t = stopT + 10 * MIN; r = run(65.9);
+    check(r.vent === false && reden(r) === 'pauze', 'P2 the pause must hold despite badkamer >= 65');
+    t = stopT + 50 * MIN; r = run(65.9);
+    check(r.vent === false && reden(r) === 'rust', 'P2b after the pause a 65-level park must stay off (no new moisture)');
+    // P3: a shower peak always breaks through
+    t = stopT + 55 * MIN; r = run(72);
+    check(r.vent === true && reden(r) === 'piek', 'P3 a shower peak (72) must break through the vloer gate');
+    check(store['Climate.Ventilation.Auto'].pauseTot === 0, 'P3b the shower peak must clear the pause');
+    // P4: an active rise (shower in progress) must never be stopped
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    t = 500 * MIN; r = run(65.2);
+    let stopped = false;
+    for (let m = 510; m <= 620; m += 10) {
+      t = m * MIN;
+      r = run(65.2 + (m - 500) * 2.0 / 60);   // +2.0 %/h: someone is showering
+      if (r.vent === false) stopped = true;
+    }
+    check(!stopped, 'P4 an active rise (+2 %/h) must keep the piek running (never stop mid-shower)');
+    check(reden(r) === 'piek', 'P4b the rising piek must still report piek');
+    // P5: a productively drying piek must keep running
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0 };
+    t = 700 * MIN; r = run(68);
+    let dryStop = false;
+    for (let m = 710; m <= 800; m += 10) {
+      t = m * MIN;
+      r = run(68 - (m - 700) * 2.0 / 60);   // -2.0 %/h: productive drying
+      if (r.vent === false) dryStop = true;
+    }
+    check(!dryStop, 'P5 a 2 %/h drying piek must never piek-plateau (progress = keep going)');
+    // P6: the ratchet: after a piek-plateau only genuinely new moisture re-triggers
+    store['Climate.Ventilation.Auto'] = { aan: false, sinds: 0, log: [], pauseTot: 0, vloer: 65 };
+    t = 900 * MIN; r = run(66.4);
+    check(r.vent === false && reden(r) === 'rust', 'P6 66.4 < vloer + marge must not start the piek');
+    t = 910 * MIN; r = run(67.2);
+    check(r.vent === true && reden(r) === 'piek', 'P6b genuine new moisture (67.2 >= vloer + 2) must re-trigger the piek');
+  } finally { Date.now = realNow; }
 })();
 
 })();
