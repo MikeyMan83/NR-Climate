@@ -84,6 +84,12 @@
  * (v0.6.26/0.6.27) fixture sections were replaced by the D/E series,
  * including the measured 25 Dec shower-cluster replay (04:02-night no-start,
  * 12:25 start, 13:25 cap, 14:43 re-trigger).
+ * v0.6.29: audit fixes pinned: the admin token requests (clu0042 validate-prep
+ * and clu0070 boot-sweep prep) must post the client_id/grant_type form
+ * Node-RED's /auth/token endpoint requires (the legacy {type:'credentials'}
+ * body would 401 with adminAuth on; all four sibling updaters already sent
+ * the correct form), and function 34 must compare msg.payload.idx with ===
+ * (the assignment let every mqtt message pass the filter).
  */
 const fs = require('fs');
 const path = require('path');
@@ -1542,6 +1548,68 @@ check(sturingN && sturingN.func.indexOf('var STOP = START / 2;') !== -1,
 })();
 
 
+})();
+
+
+// --- v0.6.29: admin token requests on the Node-RED oauth form + function 34 === ---
+// Cross-repo audit finding (26 Dec): clu0042 and clu0070 posted
+// {type:'credentials', username, password} to /auth/token. Node-RED's admin
+// oauth endpoint requires client_id 'node-red-admin' + grant_type 'password'
+// and answers no token otherwise. Latent only (the path fires just with
+// adminAuth on and no cached token; live adminAuth is off), but the fix
+// makes the Climate pair identical to the four sibling updaters. Also:
+// function 34's "if (msg.payload.idx = '71')" was an assignment - always
+// truthy, so every domoticz mqtt message passed into debug 203.
+(function v0629() {
+  check(nodes.every(n => !String(n.func || '').includes("type:'credentials'") &&
+                        !String(n.func || '').includes("type: 'credentials'")),
+    'v0.6.29: no node may post the legacy {type:credentials} form to /auth/token');
+  for (const id of ['clu0042', 'clu0070']) {
+    const n = byId.get(id);
+    check(!!n && n.func.includes("client_id:'node-red-admin'") || !!(n && n.func.includes("client_id: 'node-red-admin'")),
+      'v0.6.29: ' + id + ' must send client_id node-red-admin');
+    check(!!n && (n.func.includes("grant_type:'password'") || n.func.includes("grant_type: 'password'")),
+      'v0.6.29: ' + id + ' must send grant_type password');
+  }
+  // behavior: clu0042 with credentials set and no cached token -> exact oauth body
+  const mem29 = {};
+  const flowMock = { get: (k) => mem29[k], set: (k, v) => { mem29[k] = v; } };
+  const envMock = { get: (k) => (k === 'CLIMATE_ADMIN_USER' ? 'user' : (k === 'CLIMATE_ADMIN_PASS' ? 'pass' : undefined)) };
+  const tabEnv29 = { content: Buffer.from(JSON.stringify(nodes)).toString('base64'), encoding: 'base64' };
+  let fn29;
+  try { fn29 = new Function('flow', 'env', 'msg', 'Buffer', byId.get('clu0042').func + '\n'); }
+  catch (e) { check(false, 'clu0042 does not parse: ' + e.message); }
+  if (fn29) {
+    let r = fn29(flowMock, envMock, { statusCode: 200, payload: tabEnv29, expected: repoVersion }, Buffer);
+    check(Array.isArray(r) && r[0] && String(r[0].url).endsWith('/auth/token') &&
+          r[0].payload === JSON.stringify({ client_id: 'node-red-admin', grant_type: 'password', username: 'user', password: 'pass' }),
+      'v0.6.29 sim: clu0042 with credentials must POST exactly the client_id/grant_type oauth body');
+    // with a cached token: Bearer on the GET /flows, no token request
+    mem29.CLU_token = 'tok123';
+    r = fn29(flowMock, envMock, { statusCode: 200, payload: tabEnv29, expected: repoVersion }, Buffer);
+    check(Array.isArray(r) && r[0] === null && r[1] && String(r[1].url).endsWith('/flows') &&
+          (r[1].headers || {})['Authorization'] === 'Bearer tok123',
+      'v0.6.29 sim: clu0042 with a cached token must GET /flows with the Bearer header');
+  }
+  // function 34: strict equality, only idx 71 passes
+  const f34 = byId.get('004c110f4c464c0e');
+  check(!!f34 && f34.func.includes("msg.payload.idx === '71'") && !f34.func.includes("msg.payload.idx = '71'"),
+    'v0.6.29: function 34 must compare idx with === (the assignment passed every message)');
+  if (f34) {
+    const f34fn = new Function('msg', f34.func);
+    check(f34fn({ payload: { idx: '71', val: 21 } }) !== undefined,
+      'v0.6.29 sim: function 34 must pass idx 71');
+    check(f34fn({ payload: { idx: '70', val: 19 } }) === undefined,
+      'v0.6.29 sim: function 34 must drop idx 70 (pre-v0.6.29 the assignment passed it)');
+  }
+  // bootstrap mirrors the fixed funcs (the generic subset check enforces the
+  // full node equality; this pin names the contract for the failure message)
+  const bootNodes29 = JSON.parse(fs.readFileSync(path.join(root, 'clu-bootstrap.json'), 'utf8'));
+  for (const id of ['clu0042', 'clu0070']) {
+    const b = bootNodes29.find(n => n.id === id);
+    check(!!b && b.func === byId.get(id).func,
+      'v0.6.29: bootstrap ' + id + ' must mirror the fixed tab func exactly');
+  }
 })();
 
 console.log(`${CFG.harnessName}: pass=${pass} fail=${fail}`);

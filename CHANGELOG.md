@@ -1,3 +1,14 @@
+## [0.6.29] - 2026-12-26
+
+### Fixed
+
+- **Admin-tokenrequests op het Node-RED-oauth-formaat (audit-bevinding).** clu0042 (tabvalidatie, prep van de admin GET /flows) en clu0070 (prep boot dead-node sweep) posten `{type:'credentials', username, password}` naar `/auth/token`. Dat is niet het formaat dat Node-RED verwacht: het admin-oauth-endpoint eist `client_id: 'node-red-admin'` + `grant_type: 'password'` en geeft zonder die velden geen token. Latent: het pad vuurt alleen met adminAuth aan én zonder gecached token, en live staat adminAuth uit, dus er is nooit iets misgegaan - maar alle vier de zusterupdaters sturen alléén al het correcte formulier, dus deze twee waren de uitzondering. Gerepareerd in beide functies én in de bootstrap-meevoering: `JSON.stringify({client_id:..., grant_type:..., username, password})`, byte-gelijk aan het Somfy-referentieformulier.
+- **function 34 vergelijkt idx met ===.** `if (msg.payload.idx = '71')` is een assignment en altijd truthy: elke domoticz mqtt-boodschap passeerde het filter richting debug 203. Nu een echte vergelijking; alleen idx 71 komt nog door (de node voedt verder niets, dus geen functioneel effect - alleen de debug-stroom was vervuild).
+
+### Verified
+
+- test/harness.js 471 -> 483 checks, alles groen. Nieuwe v0.6.29-sectie: geen node post nog het legacy {type:'credentials'}-formulier; clu0042 + clu0070 sturen client_id + grant_type; de bootstrap-clu0042/clu0070 zijn exacte kopieen van de tab (pin met naam); gedragssims van de ECHTE clu0042 (credentials gezet en geen token: exact de juiste oauth-body op POST /auth/token; token in de memory-store: Bearer-header op de GET /flows en geen tokenrequest) en van function 34 (idx 71 passeert, idx 70 wordt gedaald). test/climate-migration-sim.js ongewijzigd: 35/35 groen.
+
 ## [0.6.28] - 2026-12-26
 
 ### Changed
